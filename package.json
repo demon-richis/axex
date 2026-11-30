@@ -11,6 +11,7 @@
     "start": "node index.js",
     "build": "npm run check && rm -rf dist && mkdir -p dist && cp -R index.js src scripts package.json package-lock.json .env.example dist/ && npm ci --omit=dev --prefix dist",
     "keepalive": "node scripts/keep-intelligence-alive.js",
+    "keepalive:orbit-captcha": "node scripts/keep-alive-orbit-captcha.js",
     "dev": "nodemon index.js",
     "test": "node --test",
     "deploy-commands": "node src/deploy-commands.js",
