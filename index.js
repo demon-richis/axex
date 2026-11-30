@@ -123,7 +123,11 @@ async function start() {
       logSuccessEmojiAvailability(client);
       const { startIntelligenceKeepAlive } = require("./src/utils/intelligenceKeepAlive");
       startIntelligenceKeepAlive();
-            startOutboxPoller();
+      const {
+        startOrbitCaptchaKeepAlive,
+      } = require("./src/utils/orbitCaptchaKeepAlive");
+      startOrbitCaptchaKeepAlive();
+      startOutboxPoller();
       console.log(`Axex online — ${client.user.tag}`);
       console.log(`Serving ${client.guilds.cache.size} server(s)`);
     } catch (error) {
