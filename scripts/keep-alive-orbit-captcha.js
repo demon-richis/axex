@@ -15,3 +15,4 @@ async function pingOrbitCaptcha() {
 
 void pingOrbitCaptcha();
 setInterval(() => void pingOrbitCaptcha(), PING_INTERVAL_MS);
+console.log("[Orbit Captcha KeepAlive] enabled every 10 minute(s)");
