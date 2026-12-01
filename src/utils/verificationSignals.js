@@ -88,24 +88,11 @@ function buildVerificationSignals({
     riskSignals.confirmedAltOfBanned ||
     riskSignals.knownBadIp ||
     riskSignals.blocklistHit;
-  let level = "low";
+  let level = ageDays !== null && ageDays < policy.newAccountDays ? "high" : "medium";
   if (hardCritical) {
     level = "critical";
-  } else if (
-    (ageDays !== null && ageDays < 1 && riskSignals.defaultAvatar) ||
-    riskSignals.flaggedUserAlt ||
-    riskSignals.raidBurst
-  ) {
+  } else if (riskSignals.flaggedUserAlt || riskSignals.raidBurst) {
     level = "high";
-  } else if (
-    (ageDays !== null && ageDays < policy.newAccountDays) ||
-    riskSignals.defaultAvatar ||
-    vpnDetected ||
-    riskSignals.sharedIp ||
-    riskSignals.suspiciousUsername ||
-    intelligence?.recommendation === "challenge"
-  ) {
-    level = "medium";
   }
 
   const hasRedFlag =
@@ -123,6 +110,7 @@ function buildVerificationSignals({
     autoCandidate &&
     ageDays !== null &&
     ageDays >= 1 &&
+    ageDays >= policy.newAccountDays &&
     !hasRedFlag &&
     !hardCritical
   ) {

@@ -36,14 +36,30 @@ test("critical signals take precedence over every lower level", () => {
   }
 });
 
-test("high and medium levels follow account-age, alt, raid, avatar, and recommendation rules", () => {
+test("accounts younger than the configured threshold are high and older accounts default to medium", () => {
   assert.equal(
     buildVerificationSignals({
-      member: makeMember({ ageDays: 0, avatar: null }),
+      member: makeMember({ ageDays: 6 }),
       config: {},
       state: {},
     }).level,
     "high",
+  );
+  assert.equal(
+    buildVerificationSignals({
+      member: makeMember({ ageDays: 7 }),
+      config: {},
+      state: {},
+    }).level,
+    "medium",
+  );
+  assert.equal(
+    buildVerificationSignals({
+      member: makeMember({ ageDays: 30 }),
+      config: {},
+      state: {},
+    }).level,
+    "medium",
   );
   assert.equal(
     buildVerificationSignals({
@@ -65,11 +81,11 @@ test("high and medium levels follow account-age, alt, raid, avatar, and recommen
   );
   assert.equal(
     buildVerificationSignals({
-      member: makeMember({ ageDays: 3 }),
+      member: makeMember({ ageDays: 3, avatar: "custom-avatar" }),
       config: { min_account_age: 7 },
       state: {},
     }).level,
-    "medium",
+    "high",
   );
   assert.equal(
     buildVerificationSignals({
@@ -82,16 +98,16 @@ test("high and medium levels follow account-age, alt, raid, avatar, and recommen
   );
 });
 
-test("low is the baseline and only an eligible decoration candidate is initially auto", () => {
-  const low = buildVerificationSignals({
+test("older accounts default to medium and auto excludes accounts younger than the threshold", () => {
+  const older = buildVerificationSignals({
     member: makeMember(),
     config: {},
     state: {},
   });
-  assert.equal(low.level, "low");
+  assert.equal(older.level, "medium");
 
   const candidate = buildVerificationSignals({
-    member: makeMember({ ageDays: 2, avatarDecorationData: { asset: "decoration" } }),
+    member: makeMember({ ageDays: 8, avatarDecorationData: { asset: "decoration" } }),
     config: { auto_verify_enabled: true },
     state: {},
   });
@@ -105,7 +121,7 @@ test("low is the baseline and only an eligible decoration candidate is initially
     state: {},
   });
   assert.equal(youngCandidate.autoCandidate, true);
-  assert.notEqual(youngCandidate.level, "auto");
+  assert.equal(youngCandidate.level, "high");
 });
 
 test("Discord profile features are optional and throwing accessors do not crash", () => {

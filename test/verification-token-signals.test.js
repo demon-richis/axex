@@ -146,7 +146,7 @@ async function runTokenCreation({ ageDays, avatar, decoration, config }) {
 
 test("verification token includes join-time level and profile trust candidate", async () => {
   const body = await runTokenCreation({
-    ageDays: 2,
+    ageDays: 8,
     avatar: "custom-avatar",
     decoration: true,
     config: { auto_verify_enabled: true },
@@ -156,6 +156,18 @@ test("verification token includes join-time level and profile trust candidate", 
   assert.equal(body.autoCandidate, true);
   assert.deepEqual(body.profileSignals, { avatarDecoration: true });
   assert.deepEqual(body.riskSignals, {});
+});
+
+test("a decoration candidate younger than seven days still receives high verification", async () => {
+  const body = await runTokenCreation({
+    ageDays: 2,
+    avatar: "custom-avatar",
+    decoration: true,
+    config: { auto_verify_enabled: true },
+  });
+
+  assert.equal(body.level, "high");
+  assert.equal(body.autoCandidate, true);
 });
 
 test("verification token includes high-level default-avatar risk", async () => {
