@@ -31,9 +31,10 @@ Orbit: NODE_ENV, PORT, TRUST_PROXY, ORBIT_SIGNING_KEY, ORBIT_SIGNING_KEY_ID, ORB
 ## Legal
 
 - Data inventory: `axex-guardian-portal/docs/legal/DATA_INVENTORY.md`
-- Privacy Policy source: `axex-guardian-portal/legal/PRIVACY_POLICY.md`
-- Terms of Service source: `axex-guardian-portal/legal/TERMS_OF_SERVICE.md`
-- Portal pages: `/privacy` and `/terms`
+- Bot Privacy Policy mirror: `legal/PRIVACY_POLICY.md`; public page: https://axex-guardian-portal.vercel.app/legal/bot/privacy
+- Bot Terms of Service mirror: `legal/TERMS_OF_SERVICE.md`; public page: https://axex-guardian-portal.vercel.app/legal/bot/terms
+- Legal hub: https://axex-guardian-portal.vercel.app/legal
+- Data requests: https://axex-guardian-portal.vercel.app/legal/data-requests
 - Repository pointers: each repo's `LEGAL.md` (where present) and `SECURITY.md`
 
 ## Migration order
