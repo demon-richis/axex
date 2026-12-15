@@ -102,6 +102,7 @@ function createCaseSweeper(client, options = {}) {
             action: "timeout",
             actorId: "system_timeout",
             status: "quarantined",
+            claimToken: row.summary?.review?.claimToken ?? null,
           });
           continue;
         }
@@ -133,6 +134,7 @@ function createCaseSweeper(client, options = {}) {
           action: "timeout",
           actorId: "system_timeout",
           status: "quarantined",
+          claimToken: row.summary?.review?.claimToken ?? null,
         });
         if (!finished) throw new Error("Could not finalize review timeout");
         await updateLog(guild, {
@@ -146,7 +148,7 @@ function createCaseSweeper(client, options = {}) {
         });
       } catch (error) {
         try {
-          await releaseReviewAction(row.id, "timeout", error?.message);
+          await releaseReviewAction(row.id, "timeout", error?.message, row.summary?.review?.claimToken ?? null);
         } catch (releaseError) {
           console.error("[CaseSweeper] Could not release failed review row", {
             caseId: row.id,
@@ -208,7 +210,7 @@ function createCaseSweeper(client, options = {}) {
         if (member) {
           await member.kick("Verification was not completed before the configured timeout");
         }
-        const finished = await finishMemberVerificationTimeout(row.id);
+        const finished = await finishMemberVerificationTimeout(row.id, row.summary?.memberTimeout?.claimToken ?? null);
         if (!finished) throw new Error("Could not finalize verification timeout");
         if (member) {
           await logReviewAction({
@@ -222,7 +224,7 @@ function createCaseSweeper(client, options = {}) {
         }
       } catch (error) {
         try {
-          await releaseMemberVerificationTimeout(row.id, error?.message);
+          await releaseMemberVerificationTimeout(row.id, error?.message, row.summary?.memberTimeout?.claimToken ?? null);
         } catch (releaseError) {
           console.error("[CaseSweeper] Could not release failed verification timeout row", {
             caseId: row.id,

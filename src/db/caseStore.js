@@ -1,4 +1,5 @@
 const { generateCaseCode, isCaseCode } = require("../utils/caseCode");
+const crypto = require("crypto");
 
 const MAX_ATTEMPTS = 8;
 const FINAL_STATUSES = new Set(["verified", "failed", "quarantined", "timed_out"]);
@@ -28,7 +29,7 @@ function cleanReference(value) {
  * `case_code` is the short 8-digit ID shown to users and admins; it is unique
  * per server only, so it is a lookup label and never an authentication secret.
  */
-function createCaseStore(getSql, { generate = generateCaseCode } = {}) {
+function createCaseStore(getSql, { generate = generateCaseCode, newToken = () => crypto.randomUUID() } = {}) {
   async function insertWithFreshCode(sql, { guildId, userId, referenceId, tokenExpiresAt }) {
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
       const caseCode = generate();
@@ -264,8 +265,8 @@ function createCaseStore(getSql, { generate = generateCaseCode } = {}) {
               '{review}',
               COALESCE(summary->'review', '{}'::jsonb) ||
                 jsonb_build_object(
-                  'action', ${action},
-                  'actorId', ${actorId},
+                  'action', ${action}::text,
+                  'actorId', ${actorId}::text,
                   'claimedAt', NOW()
                 ),
               true
@@ -281,6 +282,7 @@ function createCaseStore(getSql, { generate = generateCaseCode } = {}) {
 
     async claimReviewTimeouts({ limit = 25 } = {}) {
       const max = Math.min(100, Math.max(1, Math.floor(Number(limit) || 25)));
+      const claimToken = newToken();
       return getSql()`
         UPDATE verification_cases
         SET status = 'review_processing',
@@ -291,30 +293,37 @@ function createCaseStore(getSql, { generate = generateCaseCode } = {}) {
                 jsonb_build_object(
                   'action', 'timeout',
                   'actorId', 'system_timeout',
-                  'claimedAt', NOW()
+                  'claimedAt', NOW(),
+                  'claimToken', ${claimToken}::text
                 ),
               true
             ),
             updated_at = NOW()
         WHERE id IN (
           SELECT id FROM verification_cases
-          WHERE status = 'pending_review'
+          WHERE (
+            status = 'pending_review'
             AND COALESCE(
               NULLIF(summary->'review'->>'startedAt', '')::timestamptz,
               created_at
             ) <= NOW() - make_interval(
               hours => COALESCE(NULLIF(summary->'review'->>'timeoutHours', '')::int, 24)
             )
+          ) OR (
+            status = 'review_processing'
+            AND summary->'review'->>'action' = 'timeout'
+            AND updated_at <= NOW() - INTERVAL '2 minutes'
+          )
           ORDER BY created_at ASC
           LIMIT ${max}
           FOR UPDATE SKIP LOCKED
         )
-        AND status = 'pending_review'
+        AND status IN ('pending_review', 'review_processing')
         RETURNING *
       `;
     },
 
-    async finishReviewAction({ id, action, actorId, status }) {
+    async finishReviewAction({ id, action, actorId, status, claimToken = null }) {
       if (!FINAL_STATUSES.has(status)) throw new Error("Invalid final review status");
       const rows = await getSql()`
         UPDATE verification_cases
@@ -324,8 +333,8 @@ function createCaseStore(getSql, { generate = generateCaseCode } = {}) {
               '{review}',
               COALESCE(summary->'review', '{}'::jsonb) ||
                 jsonb_build_object(
-                  'action', ${action},
-                  'actorId', ${actorId},
+                  'action', ${action}::text,
+                  'actorId', ${actorId}::text,
                   'resolvedAt', NOW()
                 ),
               true
@@ -334,12 +343,13 @@ function createCaseStore(getSql, { generate = generateCaseCode } = {}) {
         WHERE id = ${id}
           AND status = 'review_processing'
           AND summary->'review'->>'action' = ${action}
+          AND (${claimToken}::text IS NULL OR summary->'review'->>'claimToken' = ${claimToken}::text)
         RETURNING *
       `;
       return rows[0] || null;
     },
 
-    async releaseReviewAction(id, action, error) {
+    async releaseReviewAction(id, action, error, claimToken = null) {
       const rows = await getSql()`
         UPDATE verification_cases
         SET status = 'pending_review',
@@ -347,13 +357,14 @@ function createCaseStore(getSql, { generate = generateCaseCode } = {}) {
               COALESCE(summary, '{}'::jsonb),
               '{review}',
               COALESCE(summary->'review', '{}'::jsonb) ||
-                jsonb_build_object('action', NULL, 'lastError', ${String(error || "").slice(0, 300)}),
+                jsonb_build_object('action', NULL, 'lastError', ${String(error || "").slice(0, 300)}::text),
               true
             ),
             updated_at = NOW()
         WHERE id = ${id}
           AND status = 'review_processing'
           AND summary->'review'->>'action' = ${action}
+          AND (${claimToken}::text IS NULL OR summary->'review'->>'claimToken' = ${claimToken}::text)
         RETURNING *
       `;
       return rows[0] || null;
@@ -413,33 +424,37 @@ function createCaseStore(getSql, { generate = generateCaseCode } = {}) {
 
     async claimMemberVerificationTimeouts({ limit = 25 } = {}) {
       const max = Math.min(100, Math.max(1, Math.floor(Number(limit) || 25)));
+      const claimToken = newToken();
       return getSql()`
         UPDATE verification_cases
         SET status = 'verification_timeout_processing',
             summary = jsonb_set(
               COALESCE(summary, '{}'::jsonb),
-              '{memberTimeout,action}',
-              '"kick"'::jsonb,
+              '{memberTimeout}',
+              COALESCE(summary->'memberTimeout', '{}'::jsonb) ||
+                jsonb_build_object('action', 'kick', 'claimToken', ${claimToken}::text),
               true
             ),
             updated_at = NOW()
         WHERE id IN (
           SELECT id FROM verification_cases
-          WHERE status = 'in_progress'
+          WHERE (status = 'in_progress'
             AND COALESCE(NULLIF(summary->'memberTimeout'->>'timeoutMinutes', '')::int, 0) > 0
             AND created_at + make_interval(
               mins => NULLIF(summary->'memberTimeout'->>'timeoutMinutes', '')::int
-            ) <= NOW()
+            ) <= NOW())
+            OR (status = 'verification_timeout_processing'
+              AND updated_at <= NOW() - INTERVAL '2 minutes')
           ORDER BY created_at ASC
           LIMIT ${max}
           FOR UPDATE SKIP LOCKED
         )
-        AND status = 'in_progress'
+        AND status IN ('in_progress', 'verification_timeout_processing')
         RETURNING *
       `;
     },
 
-    async finishMemberVerificationTimeout(id) {
+    async finishMemberVerificationTimeout(id, claimToken = null) {
       const rows = await getSql()`
         UPDATE verification_cases
         SET status = 'timed_out',
@@ -452,12 +467,13 @@ function createCaseStore(getSql, { generate = generateCaseCode } = {}) {
             updated_at = NOW()
         WHERE id = ${id}
           AND status = 'verification_timeout_processing'
+          AND (${claimToken}::text IS NULL OR summary->'memberTimeout'->>'claimToken' = ${claimToken}::text)
         RETURNING *
       `;
       return rows[0] || null;
     },
 
-    async releaseMemberVerificationTimeout(id, error) {
+    async releaseMemberVerificationTimeout(id, error, claimToken = null) {
       const rows = await getSql()`
         UPDATE verification_cases
         SET status = 'in_progress',
@@ -470,6 +486,7 @@ function createCaseStore(getSql, { generate = generateCaseCode } = {}) {
             updated_at = NOW()
         WHERE id = ${id}
           AND status = 'verification_timeout_processing'
+          AND (${claimToken}::text IS NULL OR summary->'memberTimeout'->>'claimToken' = ${claimToken}::text)
         RETURNING *
       `;
       return rows[0] || null;

@@ -193,6 +193,57 @@ test("member timeout reminder is claimed once and only due cases are kicked", as
   assert.deepEqual(await store.claimMemberVerificationTimeouts(), []);
 });
 
+test("abandoned review-timeout claims are reclaimed and stale claim tokens cannot finish", async () => {
+  let tokenNumber = 0;
+  const store = createCaseStore(() => makeSqlTag(db), { newToken: () => `review-claim-${++tokenNumber}` });
+  const row = await store.ensureForReference({
+    guildId: "g-review-recovery",
+    userId: "u-review-recovery",
+    referenceId: "AX-REVIEW-RECOVERY",
+  });
+  await store.saveState(row.id, {
+    status: "pending_review",
+    summary: { review: { startedAt: new Date(Date.now() - 2 * 60 * 60_000).toISOString(), timeoutHours: 1 } },
+  });
+  const [firstClaim] = await store.claimReviewTimeouts();
+  assert.ok(firstClaim.summary.review.claimToken);
+  await db.query("UPDATE verification_cases SET updated_at = NOW() - INTERVAL '3 minutes' WHERE id = $1", [row.id]);
+  const [reclaimed] = await store.claimReviewTimeouts();
+  assert.notEqual(reclaimed.summary.review.claimToken, firstClaim.summary.review.claimToken);
+  const staleFinish = await store.finishReviewAction({
+    id: row.id, action: "timeout", actorId: "system_timeout", status: "quarantined",
+    claimToken: firstClaim.summary.review.claimToken,
+  });
+  assert.equal(staleFinish, null);
+  const currentFinish = await store.finishReviewAction({
+    id: row.id, action: "timeout", actorId: "system_timeout", status: "quarantined",
+    claimToken: reclaimed.summary.review.claimToken,
+  });
+  assert.equal(currentFinish.status, "quarantined");
+});
+
+test("abandoned member-timeout claims are reclaimed and stale workers cannot finish", async () => {
+  let tokenNumber = 0;
+  const store = createCaseStore(() => makeSqlTag(db), { newToken: () => `member-claim-${++tokenNumber}` });
+  const row = await store.ensureForReference({
+    guildId: "g-member-recovery",
+    userId: "u-member-recovery",
+    referenceId: "AX-MEMBER-RECOVERY",
+  });
+  await store.attachToken(row.id, {
+    referenceId: "AX-MEMBER-RECOVERY",
+    tokenExpiresAt: new Date(Date.now() + 60 * 60_000),
+    memberTimeout: { timeoutMinutes: 10, reminderMinutes: 5 },
+  });
+  await db.query("UPDATE verification_cases SET created_at = NOW() - INTERVAL '11 minutes' WHERE id = $1", [row.id]);
+  const [firstClaim] = await store.claimMemberVerificationTimeouts();
+  await db.query("UPDATE verification_cases SET updated_at = NOW() - INTERVAL '3 minutes' WHERE id = $1", [row.id]);
+  const [reclaimed] = await store.claimMemberVerificationTimeouts();
+  assert.notEqual(reclaimed.summary.memberTimeout.claimToken, firstClaim.summary.memberTimeout.claimToken);
+  assert.equal(await store.finishMemberVerificationTimeout(row.id, firstClaim.summary.memberTimeout.claimToken), null);
+  assert.equal((await store.finishMemberVerificationTimeout(row.id, reclaimed.summary.memberTimeout.claimToken)).status, "timed_out");
+});
+
 test("server tag is a disabled button labelled '- servername', truncated to 80 characters", () => {
   assert.equal(serverTagLabel("Axex QA lab"), "- Axex QA lab");
   assert.equal(serverTagLabel("   "), "- Unknown server");
