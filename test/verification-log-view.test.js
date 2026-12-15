@@ -6,6 +6,7 @@ const { PermissionFlagsBits } = require("discord.js");
 
 let viewResult = null;
 let timelineEvents = [{ action: "VERIFIED", username: "member", reason: "passed", created_at: new Date().toISOString() }];
+let timelineError = null;
 const calls = { view: [], timeline: [], byCode: [] };
 const dbPath = require.resolve("../src/db/client");
 const livePath = require.resolve("../src/utils/liveUpdate");
@@ -15,7 +16,7 @@ require.cache[dbPath] = {
   id: dbPath, filename: dbPath, loaded: true,
   exports: {
     caseStore: { async getByCode(guildId, caseCode) { calls.byCode.push({ guildId, caseCode }); return { reference_id: "AX-REF-12345678" }; } },
-    async getVerificationTimeline(guildId, referenceId, filters) { calls.timeline.push({ guildId, referenceId, filters }); return timelineEvents; },
+    async getVerificationTimeline(guildId, referenceId, filters) { calls.timeline.push({ guildId, referenceId, filters }); if (timelineError) throw timelineError; return timelineEvents; },
   },
   children: [], paths: Module._nodeModulePaths(path.dirname(dbPath)),
 };
@@ -47,6 +48,7 @@ const components = [{ type: 1, components: [{ type: 3 }] }];
 function beforeEachReset() {
   viewResult = { embed: { title: "compact" }, components };
   timelineEvents = [{ action: "VERIFIED", username: "member", reason: "passed", created_at: new Date().toISOString() }];
+  timelineError = null;
   for (const key of Object.keys(calls)) calls[key].length = 0;
 }
 
@@ -68,6 +70,15 @@ test("missing compact case view falls back to the legacy event timeline", async 
   assert.deepEqual(calls.view[0].lookup, { referenceId: "AX-12345678" });
   assert.equal(calls.timeline.length, 1);
   assert.ok(replies[0].embeds.length > 1);
+});
+
+test("timeline database failures produce an unavailable response instead of no matching history", async () => {
+  viewResult = null;
+  timelineError = new Error("database unavailable");
+  const { interaction, replies } = makeInteraction({ reference: "AX-12345678" });
+  await execute(interaction);
+  assert.match(replies[0].content, /History Unavailable/);
+  assert.doesNotMatch(replies[0].content, /No Matching History/);
 });
 
 test("JSON format bypasses compact case views and retains the JSON attachment", async () => {

@@ -87,6 +87,10 @@ module.exports = {
     `${E.scan} __**No Matching History**__\n` +
     `${E.invisible} ${E.logs} Nothing matched these filters in this server.\n` +
     `-# ${E.invisible} ${E.reminder} Try a different case, user, or action.`,
+  verificationLogUnavailable: () =>
+    `${E.warning} __**History Unavailable**__\n` +
+    `${E.invisible} ${E.logs} Verification history could not be loaded right now.\n` +
+    `-# ${E.invisible} ${E.reminder} Try again shortly; if this continues, contact an administrator.`,
   verificationAuditAttached: () =>
     `${E.logs} __**Audit Attached**__\n` +
     `${E.invisible} ${E.success} Complete verification audit data is attached.`,

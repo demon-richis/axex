@@ -357,7 +357,7 @@ async function getVerificationTimeline(
   filters = {},
 ) {
   try {
-    return await getSql()`
+    const rows = await getSql()`
       SELECT event_id, reference_id, guild_id, user_id, username, action, reason,
              click_ms, account_age, ip_flagged, raid_mode, created_at
       FROM verification_events
@@ -365,15 +365,16 @@ async function getVerificationTimeline(
         AND (${referenceId}::text IS NULL OR reference_id = ${referenceId})
         AND (${filters.userId ?? null}::text IS NULL OR user_id = ${filters.userId ?? null})
         AND (${filters.action ?? null}::text IS NULL OR action = ${filters.action ?? null})
-      ORDER BY created_at ASC
+      ORDER BY created_at DESC
       LIMIT ${Math.min(100, Math.max(1, Number(filters.limit) || 100))}
     `;
+    return rows.reverse();
   } catch (error) {
     console.error(
       `Could not load verification timeline for guild ${guildId}:`,
       error.message,
     );
-    return [];
+    throw error;
   }
 }
 

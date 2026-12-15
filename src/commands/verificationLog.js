@@ -7,7 +7,7 @@ const { getCaseView } = require("../utils/liveUpdate");
 const messages = require("../config/messages");
 const { isAxexAdmin } = require("../utils/axexAdmin");
 
-const CASE_CODE_PATTERN = /^\d{8}$/;
+const CASE_CODE_PATTERN = /^[1-9]\d{7}$/;
 const LEGACY_REFERENCE_PATTERN = /^AX-[A-Z0-9]{8,32}$/;
 
 function validateCaseInput(value) {
@@ -44,7 +44,14 @@ async function execute(interaction) {
   let caseLabel = caseInput || null;
 
   if (parsedCase.kind === "caseCode") {
-    const row = await caseStore.getByCode(interaction.guildId, caseInput);
+    let row;
+    try {
+      row = await caseStore.getByCode(interaction.guildId, caseInput);
+    } catch (error) {
+      console.error("Could not look up verification Case ID:", error.message);
+      await interaction.reply({ content: messages.system.verificationLogUnavailable(), flags: MessageFlags.Ephemeral });
+      return;
+    }
     if (row) {
       referenceId = row.reference_id || "";
       caseLabel = caseInput;
@@ -64,7 +71,14 @@ async function execute(interaction) {
     else if (filterUser && !caseInput) lookup = { userId: filterUser.id };
 
     if (lookup) {
-      const view = await getCaseView(interaction.guildId, lookup);
+      let view;
+      try {
+        view = await getCaseView(interaction.guildId, lookup);
+      } catch (error) {
+        console.error("Could not load verification case view:", error.message);
+        await interaction.reply({ content: messages.system.verificationLogUnavailable(), flags: MessageFlags.Ephemeral });
+        return;
+      }
       if (view) {
         await interaction.reply({
           embeds: [view.embed],
@@ -92,14 +106,17 @@ async function execute(interaction) {
     return;
   }
 
-  const events = await getVerificationTimeline(
-    interaction.guildId,
-    referenceId || null,
-    {
+  let events;
+  try {
+    events = await getVerificationTimeline(interaction.guildId, referenceId || null, {
       userId: filterUser?.id || null,
       action,
-    },
-  );
+    });
+  } catch (error) {
+    console.error("Could not load verification timeline:", error.message);
+    await interaction.reply({ content: messages.system.verificationLogUnavailable(), flags: MessageFlags.Ephemeral });
+    return;
+  }
   if (!events.length) {
     await interaction.reply({
       content: messages.system.noMatchingHistory(),

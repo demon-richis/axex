@@ -16,6 +16,14 @@ test("verification-log validator accepts eight-digit Case IDs", () => {
   });
 });
 
+test("verification-log validator rejects leading-zero Case IDs", () => {
+  assert.deepEqual(validateCaseInput("01234567"), {
+    valid: false,
+    kind: "invalid",
+    value: "01234567",
+  });
+});
+
 test("verification-log validator accepts legacy AX references from 8 to 32 characters", () => {
   assert.equal(validateCaseInput("AX-1A2B3C4D").kind, "legacy");
   assert.equal(validateCaseInput(" ax-1234567890abcdef1234567890ABCDEF ").value,
