@@ -6,6 +6,7 @@ const path = require("node:path");
 const storeCalls = { getByCode: [] };
 const rows = [];
 let finalStatus = "expired";
+const failLookups = new Set();
 const caseStore = {
   async claimExpired(options) {
     storeCalls.claimExpired = options;
@@ -13,6 +14,7 @@ const caseStore = {
   },
   async getByCode(guildId, code) {
     storeCalls.getByCode.push({ guildId, code });
+    if (failLookups.has(code)) throw new Error("database read failed");
     return { guild_id: guildId, case_code: code, status: finalStatus };
   },
   async getByReference() { return null; },
@@ -162,6 +164,28 @@ test("sweeper does not send an expiry DM when a completion callback already fina
   sweeper.stop();
 });
 
+test("one expired-case database read failure does not abort later cases", async () => {
+  rows.splice(0, rows.length, makeRow("72345678"), makeRow("72345679"));
+  failLookups.add("72345678");
+  finalStatus = "expired";
+  const sent = [];
+  const guild = {
+    id: "guild-1",
+    name: "Test Server",
+    members: { async fetch(userId) { return { async send() { sent.push(userId); } }; } },
+  };
+  const sweeper = createCaseSweeper({ guilds: { cache: new Map([["guild-1", guild]]) } }, {
+    sendLiveUpdate: async () => {},
+  });
+  try {
+    await sweeper.sweep();
+    assert.deepEqual(sent, ["user-72345679"]);
+  } finally {
+    failLookups.clear();
+    await sweeper.stop();
+  }
+});
+
 test.after(() => {
   if (previousDb) require.cache[dbPath] = previousDb;
   else delete require.cache[dbPath];
@@ -249,6 +273,24 @@ test("menu expiry is skipped when only claimExpired is injected", async () => {
   await sweeper.sweep();
   assert.equal(claims, 1);
   sweeper.stop();
+});
+
+test("one menu row failure is isolated and later rows still update", async () => {
+  const dueRows = [makeRow("62345678", { id: "menu-first" }), makeRow("62345679", { id: "menu-second" })];
+  const marked = [];
+  const sweeper = createCaseSweeper({ guilds: { cache: new Map([ ["guild-1", {}] ]) } }, {
+    claimExpired: async () => [],
+    listMenuExpiry: async () => dueRows,
+    markMenuDisabled: async (id) => { marked.push(id); return id === "menu-first" ? null : { id }; },
+    disableCaseMenu: async (_guild, row) => {
+      if (row.id === "menu-first") throw new Error("Discord edit failed");
+      return "disabled";
+    },
+    menuCheckEveryMs: 0,
+  });
+  await sweeper.sweepMenus();
+  assert.deepEqual(marked, ["menu-second"]);
+  await sweeper.stop();
 });
 
 test("review timeout quarantines once and resolves the case buttons", async () => {

@@ -60,6 +60,7 @@ function createCaseSweeper(client, options = {}) {
   const clearTimer = options.clearInterval || clearInterval;
   let timer = null;
   let running = false;
+  let activeSweep = Promise.resolve();
   let stopped = false;
 
   // Disables the #axex-logs dropdown 24 hours after the case was created.
@@ -68,17 +69,27 @@ function createCaseSweeper(client, options = {}) {
   async function sweepMenus() {
     const rows = await listMenuExpiry({ olderThanHours: 24, limit: 25 });
     for (const row of rows) {
-      const guild = client.guilds.cache.get(row.guild_id) ||
-        (await client.guilds.fetch(row.guild_id).catch(() => null));
-      const outcome = guild ? await disableMenu(guild, row) : "missing";
-      if (outcome === "disabled" || outcome === "missing") {
-        await markMenuDisabled(row.id);
+      try {
+        const guild = client.guilds.cache.get(row.guild_id) ||
+          (await client.guilds.fetch(row.guild_id).catch(() => null));
+        const outcome = guild ? await disableMenu(guild, row) : "missing";
+        if (outcome === "disabled" || outcome === "missing") {
+          const marked = await markMenuDisabled(row.id);
+          if (marked === null) console.warn("[CaseSweeper] Menu expiry row changed before update", { caseId: row.id });
+        }
+      } catch (error) {
+        console.error("[CaseSweeper] Menu expiry row failed", {
+          caseId: row.id,
+          guildId: row.guild_id,
+          code: error?.code || error?.name || "unknown",
+        });
       }
     }
     return rows;
   }
 
   async function sweepReviewTimeouts() {
+    if (stopped) return [];
     const rows = await claimReviewTimeouts({ limit: 25 });
     for (const row of rows) {
       try {
@@ -134,14 +145,27 @@ function createCaseSweeper(client, options = {}) {
           review: { action: "timeout", actorId: "system_timeout" },
         });
       } catch (error) {
-        await releaseReviewAction(row.id, "timeout", error?.message);
-        console.error("[CaseSweeper] Review timeout action failed:", error.message);
+        try {
+          await releaseReviewAction(row.id, "timeout", error?.message);
+        } catch (releaseError) {
+          console.error("[CaseSweeper] Could not release failed review row", {
+            caseId: row.id,
+            guildId: row.guild_id,
+            code: releaseError?.code || releaseError?.name || "unknown",
+          });
+        }
+        console.error("[CaseSweeper] Review timeout action failed", {
+          caseId: row.id,
+          guildId: row.guild_id,
+          code: error?.code || error?.name || "unknown",
+        });
       }
     }
     return rows;
   }
 
   async function sweepMemberTimeouts() {
+    if (stopped) return { reminders: [], timeouts: [] };
     const reminders = await claimVerificationReminders({ limit: 25 });
     for (const row of reminders) {
       let sent = false;
@@ -173,6 +197,7 @@ function createCaseSweeper(client, options = {}) {
       }
     }
 
+    if (stopped) return { reminders, timeouts: [] };
     const rows = await claimMemberVerificationTimeouts({ limit: 25 });
     for (const row of rows) {
       try {
@@ -196,8 +221,20 @@ function createCaseSweeper(client, options = {}) {
           });
         }
       } catch (error) {
-        await releaseMemberVerificationTimeout(row.id, error?.message);
-        console.error("[CaseSweeper] Verification timeout action failed:", error.message);
+        try {
+          await releaseMemberVerificationTimeout(row.id, error?.message);
+        } catch (releaseError) {
+          console.error("[CaseSweeper] Could not release failed verification timeout row", {
+            caseId: row.id,
+            guildId: row.guild_id,
+            code: releaseError?.code || releaseError?.name || "unknown",
+          });
+        }
+        console.error("[CaseSweeper] Verification timeout action failed", {
+          caseId: row.id,
+          guildId: row.guild_id,
+          code: error?.code || error?.name || "unknown",
+        });
       }
     }
     return { reminders, timeouts: rows };
@@ -206,6 +243,7 @@ function createCaseSweeper(client, options = {}) {
   async function sweep() {
     if (running || stopped) return [];
     running = true;
+    activeSweep = (async () => {
     try {
       const checkMenus = menuSweepEnabled && now() - lastMenuCheck >= menuCheckEveryMs;
       if (checkMenus) {
@@ -224,8 +262,10 @@ function createCaseSweeper(client, options = {}) {
           console.error("[CaseSweeper] Member verification timeout sweep failed:", error.message);
         });
       }
+      if (stopped) return [];
       const expired = await claimExpired({ graceSeconds, limit: 50 });
       for (const row of expired) {
+        try {
         // A link that was never opened never created a Discord log. Mark it
         // expired in storage only; do not send an unsolicited DM.
         if (!row.log_channel_id || !row.log_message_id) continue;
@@ -256,6 +296,13 @@ function createCaseSweeper(client, options = {}) {
             embeds: [replies.verificationExpired(guild.name)],
           })).catch(() => {});
         }
+        } catch (error) {
+          console.error("[CaseSweeper] Expired case row failed", {
+            caseCode: row.case_code,
+            guildId: row.guild_id,
+            code: error?.code || error?.name || "unknown",
+          });
+        }
       }
       return expired;
     } catch (error) {
@@ -264,6 +311,8 @@ function createCaseSweeper(client, options = {}) {
     } finally {
       running = false;
     }
+    })();
+    return activeSweep;
   }
 
   function start() {
@@ -278,6 +327,7 @@ function createCaseSweeper(client, options = {}) {
     stopped = true;
     if (timer) clearTimer(timer);
     timer = null;
+    return activeSweep;
   }
 
   return { start, stop, sweep, sweepMenus, sweepReviewTimeouts, sweepMemberTimeouts };
@@ -293,8 +343,9 @@ function startCaseSweeper(client, options = {}) {
 }
 
 function stopCaseSweeper() {
-  activeSweeper?.stop();
+  const drained = activeSweeper?.stop();
   activeSweeper = null;
+  return drained || Promise.resolve();
 }
 
 module.exports = { createCaseSweeper, startCaseSweeper, stopCaseSweeper, EXPIRED_ACTION };

@@ -38,8 +38,6 @@ Required by the verification flow:
 
 Optional:
 
-- `INTELLIGENCE_URL`, `INTELLIGENCE_API_KEY`, `INTELLIGENCE_HEALTH_PATH`.
-- `INTELLIGENCE_KEEPALIVE_MINUTES` (5–30; default 10).
 - `WEBHOOK_PORT` (local development only; Catalyst overrides it).
 
 Use separate values for Catalyst development and production environments. Rotate `BOT_TOKEN` and both API keys if they are ever exposed.
@@ -72,6 +70,9 @@ curl -fsS https://<appsail-endpoint>/ready
 - Match `BOT_TO_PORTAL_KEY` between the bot and portal for token, guild-registration, and outbox requests.
 - Do not use a plain-HTTP public webhook in production. If the host allocation only supports HTTP, put the receiver behind a TLS reverse proxy or authenticated HTTPS tunnel before switching the portal to it.
 - Configure any intelligence integration against `/webhook/intelligence-event` with the same shared API-key policy.
+- The bot owns its in-process case sweeper, role-retry worker, and outbox consumer. Role retries default to 15 seconds (bounded to 10–60 seconds); outbox polling defaults to 5 seconds (bounded to 2–60 seconds). No Catalyst cron job is required for these workers.
+- The Portal owns `/api/bot/outbox`; the bot is its authenticated consumer and polls only when `WEBSITE_URL` and the bot-to-portal key are configured. Configure the Portal's own scheduled jobs in the Portal deployment, not in this repository.
+- Account Intelligence and AxexOrbit own their health endpoints. This bot does not schedule keepalive requests to those external services. Configure always-on capacity or provider-native uptime monitoring with each service's owner; this bot repository contains no external cron configuration for them.
 - Run `npm run deploy-commands` once with the production `BOT_TOKEN`, `CLIENT_ID`, and optional `GUILD_ID` values before enabling production traffic.
 
 ## 5. Database and scaling warning

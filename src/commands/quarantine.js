@@ -11,11 +11,10 @@ const { getPortalApiKey } = require("../config/runtime");
 const websiteUrl = require("../utils/websiteUrl");
 const { isAxexAdmin } = require("../utils/axexAdmin");
 
-async function execute(interaction) {
+async function executeDeferred(interaction) {
   if (!interaction.guild) {
-    await interaction.reply({
+    await interaction.editReply({
       content: messages.system.quarantineServerOnly(),
-      flags: MessageFlags.Ephemeral,
     });
     return;
   }
@@ -28,16 +27,14 @@ async function execute(interaction) {
     );
   } catch (error) {
     console.error("[Quarantine] Admin check failed:", error instanceof Error ? error.message : "unknown error");
-    await interaction.reply({
+    await interaction.editReply({
       content: "Axex administrator check is unavailable. Try again later.",
-      flags: MessageFlags.Ephemeral,
     });
     return;
   }
   if (!allowed) {
-    await interaction.reply({
+    await interaction.editReply({
       content: "Only the server owner or an Axex administrator can manage quarantines.",
-      flags: MessageFlags.Ephemeral,
     });
     return;
   }
@@ -45,9 +42,8 @@ async function execute(interaction) {
   const subcommand = interaction.options.getSubcommand();
   if (subcommand === "list") {
     const cases = await getQuarantineCases(interaction.guild.id);
-    await interaction.reply({
+    await interaction.editReply({
       embeds: [messages.quarantine.activeCases(cases)],
-      flags: MessageFlags.Ephemeral,
     });
     return;
   }
@@ -55,23 +51,20 @@ async function execute(interaction) {
   const user = interaction.options.getUser("user", true);
   const item = await getQuarantineCase(interaction.guild.id, user.id);
   if (!item) {
-    await interaction.reply({
+    await interaction.editReply({
       content: messages.system.noActiveQuarantineCase(user.id),
-      flags: MessageFlags.Ephemeral,
     });
     return;
   }
 
   if (subcommand === "inspect") {
-    await interaction.reply({
+    await interaction.editReply({
       embeds: [messages.quarantine.caseDetails(item)],
-      flags: MessageFlags.Ephemeral,
     });
     return;
   }
 
   if (subcommand === "release") {
-    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const member = await interaction.guild.members
       .fetch(user.id)
       .catch(() => null);
@@ -123,6 +116,16 @@ async function execute(interaction) {
         content: messages.system.quarantineReleaseFailed(error),
       });
     }
+  }
+}
+
+async function execute(interaction) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  try {
+    await executeDeferred(interaction);
+  } catch (error) {
+    console.error("[Quarantine] Request failed:", error?.code || error?.name || "unknown");
+    await interaction.editReply({ content: messages.system.quarantineUnavailable() }).catch(() => {});
   }
 }
 

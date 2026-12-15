@@ -6,67 +6,31 @@ const { sendLiveUpdate } = require("./liveUpdate");
 const { fingerprintPayload } = require("../db/verificationCallbackStore");
 const { getListenPort } = require("../config/runtime");
 const { withServerTag } = require("./serverTag");
+const { createRoleUpdateRetryWorker } = require("./roleUpdateRetryWorker");
 
 let server;
 let discordClient;
 let retryTimer;
+let retryWorker;
 const webhookBuckets = new Map();
 const verificationBuckets = new Map();
 
-async function processRoleUpdateRetries() {
-  if (!discordClient?.isReady()) return;
-  const {
-    getPendingRoleUpdateRetries,
-    completeRoleUpdateRetry,
-    failRoleUpdateRetry,
-    completeVerificationCallbackAfterRoleRetry,
-    logVerificationEvent,
-  } = require("../db/client");
-  const retries = await getPendingRoleUpdateRetries(25);
-  for (const retry of retries) {
-    try {
-      const guild = await discordClient.guilds
-        .fetch(retry.guild_id)
-        .catch(() => null);
-      const member =
-        guild && (await guild.members.fetch(retry.user_id).catch(() => null));
-      if (!member) throw new Error("Member or guild is unavailable");
-      const roleCache = member.roles.cache;
-      if (!roleCache || roleCache.has(retry.remove_role_id)) {
-        await member.roles.remove(retry.remove_role_id).catch(() => {});
-      }
-      if (!roleCache || !roleCache.has(retry.target_role_id)) {
-        await member.roles.add(retry.target_role_id);
-      }
-      const retryCompleted = await completeRoleUpdateRetry(retry.id);
-      if (!retryCompleted) throw new Error("Could not complete durable role update retry");
-      if (retry.reference_id) {
-        await completeVerificationCallbackAfterRoleRetry(retry.reference_id);
-      }
-      await logVerificationEvent({
-        eventId: `ROLE-RETRY-${retry.id}`,
-        referenceId: retry.reference_id,
-        guildId: retry.guild_id,
-        userId: retry.user_id,
-        username: member.user.tag,
-        action: "VERIFIED_ROLE_UPDATE_RETRIED",
-        reason: `Role update succeeded after ${Number(retry.attempt_count || 0) + 1} attempt(s)`,
-      });
-      await sendLiveUpdate(guild, {
-        logType: "roleUpdateRetried",
-        member,
-        referenceId: retry.reference_id,
-        roleName: "verified",
-      });
-    } catch (error) {
-      await failRoleUpdateRetry(retry.id, error.message, retry.attempt_count);
-      console.error("[WebhookReceiver] Role update retry failed:", {
-        id: retry.id,
-        attempt: Number(retry.attempt_count || 0) + 1,
-        error: error.message,
-      });
-    }
+function roleRetryIntervalMs(env = process.env) {
+  return Math.min(60_000, Math.max(10_000, Number(env.ROLE_RETRY_INTERVAL_MS) || 15_000));
+}
+
+async function applyRetryRoles(member, retry) {
+  const roleCache = member.roles.cache;
+  if (retry.remove_role_id && (!roleCache || roleCache.has(retry.remove_role_id))) {
+    await member.roles.remove(retry.remove_role_id);
   }
+  if (!roleCache || !roleCache.has(retry.target_role_id)) {
+    await member.roles.add(retry.target_role_id);
+  }
+}
+
+async function processRoleUpdateRetries() {
+  return retryWorker?.process();
 }
 
 app.disable("x-powered-by");
@@ -775,6 +739,29 @@ function startWebhookReceiver(client, configuredPort) {
     throw new Error("Discord client is required to start the webhook receiver");
   discordClient = client;
   if (server) return server;
+  const db = require("../db/client");
+  retryWorker = createRoleUpdateRetryWorker({
+    client,
+    store: db,
+    applyRoles: applyRetryRoles,
+    afterSuccess: async (member, retry) => {
+      await db.logVerificationEvent({
+        eventId: `ROLE-RETRY-${retry.id}`,
+        referenceId: retry.reference_id,
+        guildId: retry.guild_id,
+        userId: retry.user_id,
+        username: member.user.tag,
+        action: "VERIFIED_ROLE_UPDATE_RETRIED",
+        reason: `Role update succeeded after ${Number(retry.attempt_count || 0) + 1} attempt(s)`,
+      });
+      await sendLiveUpdate(member.guild, {
+        logType: "roleUpdateRetried",
+        member,
+        referenceId: retry.reference_id,
+        roleName: "verified",
+      });
+    },
+  });
   const PORT = configuredPort || getListenPort();
   server = app.listen(PORT, "0.0.0.0", () => {
     console.log(`[Axex] Webhook receiver listening on port ${PORT}`);
@@ -782,22 +769,30 @@ function startWebhookReceiver(client, configuredPort) {
   server.on("error", (error) => {
     console.error("[Axex] Webhook receiver failed:", error.message);
   });
-  retryTimer = setInterval(() => void processRoleUpdateRetries(), 30_000);
+  const retryIntervalMs = roleRetryIntervalMs();
+  retryTimer = setInterval(() => void processRoleUpdateRetries(), retryIntervalMs);
   retryTimer.unref?.();
   void processRoleUpdateRetries();
   return server;
 }
 
-function stopWebhookReceiver() {
+async function stopWebhookReceiver() {
+  const workerDrain = retryWorker?.stop() || Promise.resolve();
   if (retryTimer) {
     clearInterval(retryTimer);
     retryTimer = null;
   }
-  if (server) {
-    server.close();
-    server = null;
-  }
+  const closingServer = server;
+  server = null;
+  const closePromise = closingServer
+    ? new Promise((resolve) => closingServer.close((error) => {
+        if (error) console.error("[WebhookReceiver] HTTP server close failed:", error.message);
+        resolve();
+      }))
+    : Promise.resolve();
+  await Promise.all([closePromise, workerDrain]);
   discordClient = null;
+  retryWorker = null;
 }
 
-module.exports = { app, startWebhookReceiver, stopWebhookReceiver };
+module.exports = { app, startWebhookReceiver, stopWebhookReceiver, processRoleUpdateRetries, applyRetryRoles, roleRetryIntervalMs };

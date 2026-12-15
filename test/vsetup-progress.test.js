@@ -442,7 +442,8 @@ test("vsetup rejects a reminder that is not earlier than the member timeout", as
       getBoolean() { return null; },
       getString() { return null; },
     },
-    async reply(payload) { replyPayload = payload; },
+    async deferReply() {},
+    async editReply(payload) { replyPayload = payload; },
   };
 
   await vsetup.execute(interaction);

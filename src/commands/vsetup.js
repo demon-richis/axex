@@ -119,18 +119,22 @@ async function validatePendingOwner(interaction, token) {
 }
 
 async function execute(interaction) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  try {
+    await executeDeferred(interaction);
+  } catch (error) {
+    console.error("[VSetup] Request failed:", error?.code || error?.name || "unknown");
+    await interaction.editReply({ embeds: [embeds.setup.permissionDenied()] }).catch(() => {});
+  }
+}
+
+async function executeDeferred(interaction) {
   if (!interaction.guild) {
-    await interaction.reply({
-      embeds: [embeds.setup.guildOnly()],
-      flags: MessageFlags.Ephemeral,
-    });
+    await interaction.editReply({ embeds: [embeds.setup.guildOnly()] });
     return;
   }
   if (!(await isAxexAdmin(interaction.guild.id, interaction.user.id, interaction.guild.ownerId))) {
-    await interaction.reply({
-      embeds: [embeds.setup.permissionDenied()],
-      flags: MessageFlags.Ephemeral,
-    });
+    await interaction.editReply({ embeds: [embeds.setup.permissionDenied()] });
     return;
   }
 
@@ -154,9 +158,8 @@ async function execute(interaction) {
     memberTimeoutMinutes > 0 &&
     timeoutReminderMinutes >= memberTimeoutMinutes
   ) {
-    await interaction.reply({
+    await interaction.editReply({
       content: "The reminder must be sent before the member timeout.",
-      flags: MessageFlags.Ephemeral,
     });
     return;
   }
@@ -182,7 +185,7 @@ async function execute(interaction) {
     timeoutSeconds,
     settings,
   );
-  await interaction.reply(embeds.setup.configureRolesPrompt(token));
+  await interaction.editReply(embeds.setup.configureRolesPrompt(token));
 }
 
 async function handleSetupButton(interaction) {

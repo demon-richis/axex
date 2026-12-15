@@ -9,9 +9,8 @@ const {
 const E = require("../verification/emojis");
 
 async function reply(interaction, content) {
-  await interaction.reply({
+  await interaction.editReply({
     content,
-    flags: MessageFlags.Ephemeral,
     allowedMentions: { parse: [] },
   });
 }
@@ -43,6 +42,7 @@ async function logAdminChange(guild, action, actorId, targetId) {
 }
 
 async function execute(interaction) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const guild = interaction.guild;
   if (!guild) {
     await reply(interaction, "This command is only available in a server.");

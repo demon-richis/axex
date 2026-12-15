@@ -123,13 +123,21 @@ CREATE TABLE IF NOT EXISTS role_update_retries (
   attempt_count   INTEGER DEFAULT 0,
   next_attempt_at TIMESTAMPTZ DEFAULT NOW(),
   status          TEXT DEFAULT 'pending',
+  claim_token     TEXT,
+  lease_until     TIMESTAMPTZ,
   last_error      TEXT,
   created_at      TIMESTAMPTZ DEFAULT NOW(),
   updated_at      TIMESTAMPTZ DEFAULT NOW()
 );
 
+ALTER TABLE role_update_retries
+  ADD COLUMN IF NOT EXISTS claim_token TEXT,
+  ADD COLUMN IF NOT EXISTS lease_until TIMESTAMPTZ;
+
 CREATE INDEX IF NOT EXISTS role_update_retries_pending_idx
   ON role_update_retries (status, next_attempt_at);
+CREATE INDEX IF NOT EXISTS role_update_retries_lease_idx
+  ON role_update_retries (status, lease_until);
 
 CREATE TABLE IF NOT EXISTS quarantine_cases (
   id             SERIAL PRIMARY KEY,

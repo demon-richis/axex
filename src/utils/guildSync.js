@@ -63,7 +63,11 @@ function createGuildSync(sqlProvider) {
   }
 
   function startGuildHeartbeat(client) {
-    const timer = setInterval(async () => {
+    let stopping = false;
+    let inFlight = null;
+    const timer = setInterval(() => {
+      if (stopping || inFlight) return;
+      inFlight = (async () => {
       try {
         const guildIds = [...client.guilds.cache.keys()].map(String);
         if (!guildIds.length) return;
@@ -74,9 +78,16 @@ function createGuildSync(sqlProvider) {
       } catch (error) {
         console.error("[Axex] Guild heartbeat failed:", error.message);
       }
+      })().finally(() => { inFlight = null; });
     }, 5 * 60 * 1000);
     timer.unref?.();
-    return timer;
+    const stop = () => {
+      stopping = true;
+      clearInterval(timer);
+      return inFlight || Promise.resolve();
+    };
+    stop.unrefCalled = Boolean(timer.unrefCalled);
+    return stop;
   }
 
   return { upsertGuild, markGuildRemoved, syncAllGuilds, startGuildHeartbeat };

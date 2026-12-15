@@ -22,21 +22,15 @@ function validateCaseInput(value) {
   return { valid: false, kind: "invalid", value: normalized };
 }
 
-async function execute(interaction) {
+async function executeDeferred(interaction) {
   if (!(await isAxexAdmin(interaction.guildId, interaction.user.id, interaction.guild.ownerId))) {
-    await interaction.reply({
-      content: messages.system.verificationLogPermission(),
-      flags: MessageFlags.Ephemeral,
-    });
+    await interaction.editReply({ content: messages.system.verificationLogPermission() });
     return;
   }
 
   const parsedCase = validateCaseInput(interaction.options.getString("reference"));
   if (!parsedCase.valid) {
-    await interaction.reply({
-      content: messages.system.invalidCaseId(),
-      flags: MessageFlags.Ephemeral,
-    });
+    await interaction.editReply({ content: messages.system.invalidCaseId() });
     return;
   }
   const caseInput = parsedCase.value;
@@ -49,7 +43,7 @@ async function execute(interaction) {
       row = await caseStore.getByCode(interaction.guildId, caseInput);
     } catch (error) {
       console.error("Could not look up verification Case ID:", error.message);
-      await interaction.reply({ content: messages.system.verificationLogUnavailable(), flags: MessageFlags.Ephemeral });
+      await interaction.editReply({ content: messages.system.verificationLogUnavailable() });
       return;
     }
     if (row) {
@@ -76,14 +70,13 @@ async function execute(interaction) {
         view = await getCaseView(interaction.guildId, lookup);
       } catch (error) {
         console.error("Could not load verification case view:", error.message);
-        await interaction.reply({ content: messages.system.verificationLogUnavailable(), flags: MessageFlags.Ephemeral });
+        await interaction.editReply({ content: messages.system.verificationLogUnavailable() });
         return;
       }
       if (view) {
-        await interaction.reply({
+        await interaction.editReply({
           embeds: [view.embed],
           components: view.components,
-          flags: MessageFlags.Ephemeral,
         });
         return;
       }
@@ -91,18 +84,12 @@ async function execute(interaction) {
   }
 
   if (parsedCase.kind === "caseCode" && !referenceId) {
-    await interaction.reply({
-      content: messages.system.noMatchingHistory(),
-      flags: MessageFlags.Ephemeral,
-    });
+    await interaction.editReply({ content: messages.system.noMatchingHistory() });
     return;
   }
 
   if (!referenceId && !filterUser && !action) {
-    await interaction.reply({
-      content: messages.system.missingLogFilter(),
-      flags: MessageFlags.Ephemeral,
-    });
+    await interaction.editReply({ content: messages.system.missingLogFilter() });
     return;
   }
 
@@ -114,14 +101,11 @@ async function execute(interaction) {
     });
   } catch (error) {
     console.error("Could not load verification timeline:", error.message);
-    await interaction.reply({ content: messages.system.verificationLogUnavailable(), flags: MessageFlags.Ephemeral });
+    await interaction.editReply({ content: messages.system.verificationLogUnavailable() });
     return;
   }
   if (!events.length) {
-    await interaction.reply({
-      content: messages.system.noMatchingHistory(),
-      flags: MessageFlags.Ephemeral,
-    });
+    await interaction.editReply({ content: messages.system.noMatchingHistory() });
     return;
   }
 
@@ -145,10 +129,9 @@ async function execute(interaction) {
       ),
       { name: `axex-verification-${caseLabel || "audit"}.json` },
     );
-    await interaction.reply({
+    await interaction.editReply({
       content: messages.system.verificationAuditAttached(),
       files: [file],
-      flags: MessageFlags.Ephemeral,
     });
     return;
   }
@@ -180,10 +163,19 @@ async function execute(interaction) {
     reasons,
   });
   const detailEvents = events.slice(0, messages.audit.MOBILE_EVENTS_INLINE);
-  await interaction.reply({
+  await interaction.editReply({
     embeds: [summary, ...messages.audit.details(detailEvents)],
-    flags: MessageFlags.Ephemeral,
   });
+}
+
+async function execute(interaction) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  try {
+    await executeDeferred(interaction);
+  } catch (error) {
+    console.error("[VerificationLog] Request failed:", error?.code || error?.name || "unknown");
+    await interaction.editReply({ content: messages.system.verificationLogUnavailable() }).catch(() => {});
+  }
 }
 
 module.exports = { execute, validateCaseInput, CASE_CODE_PATTERN, LEGACY_REFERENCE_PATTERN };

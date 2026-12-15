@@ -19,6 +19,7 @@ const state = {
   resolved: [],
   events: [],
   admins: new Set(["guild-1:moderator-1"]),
+  listError: null,
 };
 const dbPath = require.resolve("../src/db/client");
 require.cache[dbPath] = {
@@ -39,6 +40,7 @@ require.cache[dbPath] = {
       return state.item;
     },
     async getQuarantineCases() {
+      if (state.listError) throw state.listError;
       return [];
     },
     async resolveQuarantineCase(...args) {
@@ -96,6 +98,7 @@ function resetState() {
   state.resolved.length = 0;
   state.events.length = 0;
   state.admins = new Set(["guild-1:moderator-1"]);
+  state.listError = null;
 }
 
 test("release calls the portal exactly once before swapping roles and resolves the case", async () => {
@@ -150,14 +153,34 @@ test("ManageGuild permission alone cannot manage quarantine cases", async () => 
   resetState();
   state.admins.clear();
   const { interaction, edits } = makeInteraction();
+  let defers = 0;
   let replies = 0;
-  interaction.reply = async () => { replies += 1; };
+  interaction.deferReply = async () => { defers += 1; };
+  interaction.editReply = async () => { replies += 1; };
 
   await execute(interaction);
 
+  assert.equal(defers, 1);
   assert.equal(replies, 1);
   assert.deepEqual(edits, []);
   assert.deepEqual(state.resolved, []);
+});
+
+test("quarantine list acknowledges before database work and edits one failure response", async () => {
+  resetState();
+  state.listError = new Error("database unavailable");
+  const { interaction, edits } = makeInteraction();
+  const order = [];
+  let replies = 0;
+  interaction.options.getSubcommand = () => "list";
+  interaction.deferReply = async () => { order.push("defer"); };
+  interaction.editReply = async (payload) => { order.push("edit"); edits.push(payload); };
+  interaction.reply = async () => { replies += 1; };
+  await execute(interaction);
+  assert.equal(order[0], "defer");
+  assert.deepEqual(order, ["defer", "edit"]);
+  assert.equal(replies, 0);
+  assert.match(edits.at(-1).content, /Quarantine Unavailable/);
 });
 
 test.after(() => {

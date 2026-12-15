@@ -19,6 +19,7 @@ const {
 } = require("./src/utils/webhookReceiver");
 const botVerificationMonitor = require("./src/monitoring/botVerificationMonitor");
 const { logRoleHealth } = require("./src/utils/roleHealth");
+const { createShutdownCoordinator } = require("./src/utils/shutdown");
 
 function createClient() {
   return new Client({
@@ -55,11 +56,10 @@ function logSuccessEmojiAvailability(client) {
   }
 }
 
-function registerBotVerificationMonitors(client) {
+function registerBotVerificationMonitors(client, isStopping = () => false, track = (promise) => promise.catch(() => {})) {
   client.on("guildMemberUpdate", (oldMember, newMember) => {
-    botVerificationMonitor.handleRoleUpdate(oldMember, newMember).catch((error) => {
-      console.error("Bot verification role monitor failed:", error.message);
-    });
+    if (isStopping()) return;
+    track(botVerificationMonitor.handleRoleUpdate(oldMember, newMember), "Bot verification role monitor");
   });
   return botVerificationMonitor.start(client);
 }
@@ -69,33 +69,46 @@ async function start() {
   const client = createClient();
   let shuttingDown = false;
   let stopBotVerificationMonitor = () => {};
+  let stopGuildHeartbeat = () => {};
+  const activeOperations = new Set();
+
+  function trackOperation(promise, label) {
+    const tracked = Promise.resolve(promise).catch((error) => {
+      console.error(`[Axex] ${label} failed:`, error?.code || error?.name || "unknown");
+    }).finally(() => activeOperations.delete(tracked));
+    activeOperations.add(tracked);
+    return tracked;
+  }
 
   // Bind the HTTP listener before Discord login. Catalyst requires the process to
   // listen on its assigned port during startup, even while Discord is connecting.
   startWebhookReceiver(client, runtime.listenPort);
 
   client.on("guildCreate", (guild) => {
-    upsertGuild(guild).catch((error) => console.error(`[Axex] guildCreate sync failed for ${guild.id}:`, error));
+    if (shuttingDown) return;
+    trackOperation(upsertGuild(guild), "guildCreate sync");
   });
   client.on("guildUpdate", (_oldGuild, guild) => {
-    upsertGuild(guild).catch((error) => console.error(`[Axex] guildUpdate sync failed for ${guild.id}:`, error));
+    if (shuttingDown) return;
+    trackOperation(upsertGuild(guild), "guildUpdate sync");
   });
   client.on("guildDelete", (guild) => {
-    markGuildRemoved(guild.id).catch((error) => console.error(`[Axex] guildDelete sync failed for ${guild.id}:`, error));
+    if (shuttingDown) return;
+    trackOperation(markGuildRemoved(guild.id), "guildDelete sync");
   });
   client.on("guildMemberAdd", (member) => {
-    memberAdd.execute(member, client).catch((error) => {
-      console.error(`guildMemberAdd failed for ${member.guild.id}/${member.id}:`, error);
-    });
+    if (shuttingDown) return;
+    trackOperation(memberAdd.execute(member, client), "guildMemberAdd");
   });
-  stopBotVerificationMonitor = registerBotVerificationMonitors(client);
+  stopBotVerificationMonitor = registerBotVerificationMonitors(client, () => shuttingDown, trackOperation);
   client.on("interactionCreate", (interaction) => {
+    if (shuttingDown) return;
     if (interaction.isButton() || interaction.isStringSelectMenu()) {
-      buttonHandler.execute(interaction, client).catch((error) => console.error("Button interaction failed:", error));
+      trackOperation(buttonHandler.execute(interaction, client), "Button interaction");
     } else if (interaction.isModalSubmit()) {
-      modalHandler.execute(interaction, client).catch((error) => console.error("Modal interaction failed:", error));
+      trackOperation(modalHandler.execute(interaction, client), "Modal interaction");
     } else if (interaction.isChatInputCommand()) {
-      commandHandler.execute(interaction, client).catch((error) => console.error("Command interaction failed:", error));
+      trackOperation(commandHandler.execute(interaction, client), "Command interaction");
     }
   });
 
@@ -115,16 +128,10 @@ async function start() {
           if (config?.setup_done) await logRoleHealth(guild, config, "startup");
         }),
       );
-      startGuildHeartbeat(client);
+      stopGuildHeartbeat = startGuildHeartbeat(client);
       await syncGuildPermissions(client);
       startCaseSweeper(client);
       logSuccessEmojiAvailability(client);
-      const { startIntelligenceKeepAlive } = require("./src/utils/intelligenceKeepAlive");
-      startIntelligenceKeepAlive();
-      const {
-        startOrbitCaptchaKeepAlive,
-      } = require("./src/utils/orbitCaptchaKeepAlive");
-      startOrbitCaptchaKeepAlive();
       startOutboxPoller();
       console.log(`Axex online — ${client.user.tag}`);
       console.log(`Serving ${client.guilds.cache.size} server(s)`);
@@ -134,20 +141,35 @@ async function start() {
     }
   });
 
-  async function shutdown(exitCode = 0) {
-    if (shuttingDown) return;
+  const performShutdown = createShutdownCoordinator({
+    timeoutMs: 25_000,
+    drain: async () => {
+      const waits = [
+        stopOutboxPoller(),
+        stopCaseSweeper(),
+        stopWebhookReceiver(),
+        Promise.resolve(stopBotVerificationMonitor()),
+        Promise.resolve(stopGuildHeartbeat()),
+        memberAdd.stop(),
+      ];
+      waits.push(Promise.allSettled([...activeOperations]));
+      const results = await Promise.allSettled(waits);
+      const rejected = results.filter((result) => result.status === "rejected");
+      if (rejected.length) throw new Error(`${rejected.length} shutdown drain operation(s) failed`);
+    },
+    close: () => client.destroy(),
+  });
+
+  function shutdown(exitCode = 0) {
     shuttingDown = true;
     console.log(`[Axex] Shutting down (exit ${exitCode})`);
-    stopOutboxPoller();
-    stopCaseSweeper();
-    stopWebhookReceiver();
-    stopBotVerificationMonitor();
-    client.destroy();
+    const promise = performShutdown();
     if (exitCode) process.exitCode = exitCode;
+    return promise;
   }
 
-  process.once("SIGTERM", () => void shutdown(0));
-  process.once("SIGINT", () => void shutdown(0));
+  process.on("SIGTERM", () => void shutdown(0));
+  process.on("SIGINT", () => void shutdown(0));
   process.on("unhandledRejection", (error) => console.error("[Axex] Unhandled promise rejection:", error));
   process.on("uncaughtException", (error) => {
     console.error("[Axex] Uncaught exception:", error);

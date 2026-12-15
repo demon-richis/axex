@@ -20,6 +20,17 @@ const {
 } = require("../verification/verifySystem");
 
 const raidClearTimers = new Map();
+const delayedTimers = new Set();
+const backgroundOperations = new Set();
+let stopping = false;
+
+function trackBackground(promise) {
+  const tracked = Promise.resolve(promise).catch((error) => {
+    console.error("[GuildMemberAdd] Background operation failed:", error?.code || error?.name || "unknown");
+  }).finally(() => backgroundOperations.delete(tracked));
+  backgroundOperations.add(tracked);
+  return tracked;
+}
 
 function eventModeExpired(state) {
   if (!state?.event_mode || !state.event_mode_ends) return false;
@@ -30,24 +41,26 @@ function eventModeExpired(state) {
 function scheduleRaidClear(guild) {
   const previousTimer = raidClearTimers.get(guild.id);
   if (previousTimer) clearTimeout(previousTimer);
-  const timer = setTimeout(async () => {
+  const timer = setTimeout(() => {
     raidClearTimers.delete(guild.id);
-    if (!clearIfInactive(guild.id)) return;
-    const state = await getGuildState(guild.id);
-    if (!state.raid_mode) return;
-    const updatedState = (await setGuildState(guild.id, {
-      raidMode: false,
-    })) || { ...state, raid_mode: false };
-    const botMember =
-      guild.members.me || (await guild.members.fetchMe().catch(() => null));
-    if (botMember) {
-      await recordAction(botMember, updatedState, {
-        action: "RAID CLEARED",
-        dbAction: "RAID_CLEARED",
-        color: 0x00ff88,
-        reason: "JOIN_RATE_NORMALIZED",
-      });
-    }
+    trackBackground((async () => {
+      if (stopping || !clearIfInactive(guild.id)) return;
+      const state = await getGuildState(guild.id);
+      if (!state?.raid_mode || stopping) return;
+      const updatedState = (await setGuildState(guild.id, {
+        raidMode: false,
+      })) || { ...state, raid_mode: false };
+      const botMember =
+        guild.members.me || (await guild.members.fetchMe().catch(() => null));
+      if (botMember && !stopping) {
+        await recordAction(botMember, updatedState, {
+          action: "RAID CLEARED",
+          dbAction: "RAID_CLEARED",
+          color: 0x00ff88,
+          reason: "JOIN_RATE_NORMALIZED",
+        });
+      }
+    })());
   }, RAID_CLEAR);
   raidClearTimers.set(guild.id, timer);
 }
@@ -60,7 +73,7 @@ async function processJoinAfterRole(member, config) {
     const accountAgeDays = Number.isFinite(member.user?.createdTimestamp)
       ? Math.max(0, (Date.now() - member.user.createdTimestamp) / 86_400_000)
       : null;
-    void recordEvent(member.id, guild.id, "JOIN", {
+    await recordEvent(member.id, guild.id, "JOIN", {
       metadata: {
         accountAgeDays,
         avatar: member.user?.avatar || null,
@@ -131,6 +144,7 @@ async function processJoinAfterRole(member, config) {
 }
 
 async function execute(member) {
+  if (stopping) return;
   const { guild } = member;
   if (member.user?.bot) {
     await botVerification.execute(member);
@@ -173,21 +187,30 @@ async function execute(member) {
   }
   const verifyChannel = guild.channels.cache.get(config.verify_channel_id);
   if (verifyChannel) {
-    void verifyChannel
-      .send(messages.memberChecks.joinPing(member.id))
-      .then((ping) => {
-        if (ping) setTimeout(() => ping.delete().catch(() => {}), 8_000);
-      })
-      .catch(() => {});
+    trackBackground((async () => {
+      const ping = await verifyChannel.send(messages.memberChecks.joinPing(member.id));
+      if (ping && !stopping) {
+        const timer = setTimeout(() => {
+          delayedTimers.delete(timer);
+          if (!stopping) trackBackground(ping.delete());
+        }, 8_000);
+        timer.unref?.();
+        delayedTimers.add(timer);
+      }
+    })());
   }
 
   // Intelligence, raid detection, and audit writes must never delay role assignment.
-  void processJoinAfterRole(member, config).catch((error) => {
-    console.error(
-      `Background join processing failed for ${guild.id}/${member.id}:`,
-      error,
-    );
-  });
+  trackBackground(processJoinAfterRole(member, config));
 }
 
-module.exports = { execute };
+function stop() {
+  stopping = true;
+  for (const timer of raidClearTimers.values()) clearTimeout(timer);
+  raidClearTimers.clear();
+  for (const timer of delayedTimers) clearTimeout(timer);
+  delayedTimers.clear();
+  return Promise.allSettled([...backgroundOperations]);
+}
+
+module.exports = { execute, stop };

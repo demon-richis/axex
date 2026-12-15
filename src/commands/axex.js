@@ -7,21 +7,14 @@ const { isAxexAdmin } = require("../utils/axexAdmin");
 
 async function repair(interaction) {
   if (!interaction.guild) {
-    await interaction.reply({
-      embeds: [embeds.setup.guildOnly()],
-      flags: MessageFlags.Ephemeral,
-    });
+    await interaction.editReply({ embeds: [embeds.setup.guildOnly()] });
     return;
   }
   if (!(await isAxexAdmin(interaction.guild.id, interaction.user.id, interaction.guild.ownerId))) {
-    await interaction.reply({
-      embeds: [embeds.setup.permissionDenied()],
-      flags: MessageFlags.Ephemeral,
-    });
+    await interaction.editReply({ embeds: [embeds.setup.permissionDenied()] });
     return;
   }
 
-  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const current = await getGuildConfig(interaction.guild.id);
   if (!current?.setup_done) {
     await interaction.editReply({
@@ -76,16 +69,22 @@ async function execute(interaction) {
     await axexAdmin.execute(interaction);
     return;
   }
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  try {
+    await executeDeferred(interaction);
+  } catch (error) {
+    console.error("[Axex] Request failed:", error?.code || error?.name || "unknown");
+    await interaction.editReply({ content: embeds.system.axexNotConfigured() }).catch(() => {});
+  }
+}
+
+async function executeDeferred(interaction) {
   const subcommand = interaction.options.getSubcommand();
   if (subcommand === "settings") {
     if (!(await isAxexAdmin(interaction.guild.id, interaction.user.id, interaction.guild.ownerId))) {
-      await interaction.reply({
-        embeds: [embeds.setup.permissionDenied()],
-        flags: MessageFlags.Ephemeral,
-      });
+      await interaction.editReply({ embeds: [embeds.setup.permissionDenied()] });
       return;
     }
-    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const config = await getGuildConfig(interaction.guild.id);
     if (!config?.setup_done) {
       await interaction.editReply({ content: embeds.system.axexNotConfigured() });
@@ -96,10 +95,7 @@ async function execute(interaction) {
   }
   if (subcommand === "repair")
     return repair(interaction);
-  await interaction.reply({
-    content: embeds.system.axexRepairUsage(),
-    flags: MessageFlags.Ephemeral,
-  });
+  await interaction.editReply({ content: embeds.system.axexRepairUsage() });
 }
 
 module.exports = { execute };

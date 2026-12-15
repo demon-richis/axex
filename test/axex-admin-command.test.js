@@ -47,7 +47,8 @@ function makeInteraction({ action, userId = "123456789012345678", targetId = "12
         getSubcommand: () => action,
         getUser: () => ({ id: targetId }),
       },
-      async reply(payload) {
+      async deferReply() {},
+      async editReply(payload) {
         replies.push(payload);
       },
     },

@@ -7,6 +7,7 @@ const { neon } = require("@neondatabase/serverless");
 const { createVerificationCallbackStore } = require("./verificationCallbackStore");
 const { createCaseStore } = require("./caseStore");
 const { createBotVerificationStore } = require("./botVerificationStore");
+const { createRoleUpdateRetryStore } = require("./roleUpdateRetryStore");
 const { VERIFICATION_POLICY_COLUMNS } = require("../utils/verificationPolicy");
 
 let sql = null;
@@ -28,6 +29,7 @@ function getSql() {
 const verificationCallbackStore = createVerificationCallbackStore(getSql);
 const caseStore = createCaseStore(getSql);
 const botVerificationStore = createBotVerificationStore(getSql);
+const roleUpdateRetryStore = createRoleUpdateRetryStore(getSql);
 
 async function claimVerificationCallback(data) {
   return verificationCallbackStore.claim(data);
@@ -47,11 +49,7 @@ async function completeVerificationCallbackAfterRoleRetry(referenceId) {
 
 async function completeRoleUpdateRetriesForReference(referenceId) {
   try {
-    await getSql()`
-      UPDATE role_update_retries
-      SET status = 'completed', updated_at = NOW()
-      WHERE reference_id = ${referenceId} AND status = 'pending'
-    `;
+    await roleUpdateRetryStore.reconcileReference(referenceId);
     return true;
   } catch (error) {
     console.error(
@@ -399,49 +397,15 @@ async function createRoleUpdateRetry(data) {
 }
 
 async function getPendingRoleUpdateRetries(limit = 25) {
-  try {
-    return await getSql()`
-      SELECT * FROM role_update_retries
-      WHERE status = 'pending' AND next_attempt_at <= NOW()
-      ORDER BY next_attempt_at ASC
-      LIMIT ${Math.min(100, Math.max(1, limit))}
-    `;
-  } catch (error) {
-    console.error("Could not load role update retries:", error.message);
-    return [];
-  }
+  return roleUpdateRetryStore.claim(limit);
 }
 
-async function completeRoleUpdateRetry(id) {
-  try {
-    await getSql()`
-      UPDATE role_update_retries SET status = 'completed', updated_at = NOW() WHERE id = ${id}
-    `;
-    return true;
-  } catch (error) {
-    console.error(`Could not complete role update retry ${id}:`, error.message);
-    return false;
-  }
+async function completeRoleUpdateRetry(id, claimToken, referenceId = null) {
+  return roleUpdateRetryStore.complete(id, claimToken, referenceId);
 }
 
-async function failRoleUpdateRetry(id, error, attemptCount) {
-  try {
-    const attempts = Number(attemptCount) + 1;
-    const terminal = attempts >= 5;
-    await getSql()`
-      UPDATE role_update_retries
-      SET attempt_count = ${attempts},
-          status = ${terminal ? "failed" : "pending"},
-          next_attempt_at = NOW() + ${Math.min(300, 15 * 2 ** Math.min(attempts, 4))} * INTERVAL '1 second',
-          last_error = ${String(error || "Role update failed").slice(0, 500)},
-          updated_at = NOW()
-      WHERE id = ${id}
-    `;
-    return !terminal;
-  } catch (dbError) {
-    console.error(`Could not update role retry ${id}:`, dbError.message);
-    return false;
-  }
+async function failRoleUpdateRetry(id, claimToken, error, attemptCount) {
+  return roleUpdateRetryStore.fail(id, claimToken, error, attemptCount);
 }
 
 async function createQuarantineCase(data) {
