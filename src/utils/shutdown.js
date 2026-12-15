@@ -6,7 +6,6 @@ function createShutdownCoordinator({ drain, close, timeoutMs = 25_000, logger = 
       let timeout;
       const timedOut = new Promise((resolve) => {
         timeout = setTimeout(() => resolve(false), timeoutMs);
-        timeout.unref?.();
       });
       try {
         const drained = await Promise.race([Promise.resolve().then(drain).then(() => true), timedOut]);
