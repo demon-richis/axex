@@ -74,6 +74,7 @@ function makeRole(name, position, managed = false) {
 function makeChannel(name, type = ChannelType.GuildText) {
   const id = `channel-${nextId++}`;
   const touchedOverwrites = new Set();
+  const overwriteOptions = new Map();
   const preservedOverwrites = new Set(["unrelated-member"]);
   let setCalls = 0;
   let panelSends = 0;
@@ -82,6 +83,7 @@ function makeChannel(name, type = ChannelType.GuildText) {
     name,
     type,
     touchedOverwrites,
+    overwriteOptions,
     preservedOverwrites,
     get setCalls() {
       return setCalls;
@@ -90,8 +92,9 @@ function makeChannel(name, type = ChannelType.GuildText) {
       return panelSends;
     },
     permissionOverwrites: {
-      async edit(target) {
+      async edit(target, options) {
         touchedOverwrites.add(target);
+        overwriteOptions.set(target, options);
       },
       async set() {
         setCalls += 1;
@@ -312,6 +315,15 @@ test("setup creates missing resources and progress reports each operation in ord
     events.find(([step, status]) => step === 3 && status === "success")[2],
     /Verified role created/,
   );
+});
+
+test("setup grants the bot UseExternalEmojis in the verification channel", async () => {
+  resetDb();
+  const guild = makeGuild({ existing: true });
+  global.fetch = async () => ({ ok: true });
+  await autoSetup(guild);
+  const verifyChannel = [...guild.channels.cache.values()].find((channel) => channel.name === "verify");
+  assert.equal(verifyChannel.overwriteOptions.get("bot-role").UseExternalEmojis, true);
 });
 
 test("failed role creation marks its step failed and does not report false success", async () => {

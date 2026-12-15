@@ -69,6 +69,7 @@ async function syncAllGuilds(client) {
           allow: [
             PermissionsBitField.Flags.ViewChannel,
             PermissionsBitField.Flags.SendMessages,
+            PermissionsBitField.Flags.UseExternalEmojis,
           ],
         },
       ]);

@@ -57,14 +57,15 @@ test('legacy compatibility aliases still resolve to custom emoji references', ()
   assert.equal(E.verified, E.success);
 });
 
-test('verification panel uses universally renderable emoji and preserves its buttons', () => {
+test('verification panel uses AxeX custom emoji markup and preserves its buttons', () => {
   const panel = buildPanel('AxeX QA Lab');
   const description = panel.embeds[0].toJSON().description;
 
-  assert.ok(description.includes(E.fallback.captcha));
-  assert.ok(description.includes(E.fallback.reminder));
-  assert.ok(description.includes(E.fallback.arrow));
-  assert.doesNotMatch(description, /<a?:[A-Za-z0-9_]+:\d+>/, 'Panel avoids server-dependent custom emoji markup');
+  assert.ok(description.includes(E.captcha));
+  assert.ok(description.includes(E.reminder));
+  assert.ok(description.includes(E.invisible));
+  assert.ok(description.includes(E.arrow));
+  assert.match(description, /<:axex_captcha:\d+>/);
   assert.ok(description.includes('Verification Required'));
   assert.ok(description.includes('AxeX QA Lab'));
 

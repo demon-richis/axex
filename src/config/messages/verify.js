@@ -7,9 +7,9 @@ const ID_HELP = 'axex_help';
 function buildPanel(guildName) {
   const embed = new EmbedBuilder()
     .setDescription(
-      `${E.fallback.captcha} **__Verification Required__**\n` +
-        `${E.fallback.reminder} To access ***${guildName}***, you need to pass verification first.\n` +
-        `${E.fallback.arrow} Press **Verify** below to start.`,
+      `${E.captcha} **__Verification Required__**\n` +
+        `${E.invisible} ${E.reminder} To access ***${guildName}***, you need to pass verification first.\n` +
+        `${E.invisible} ${E.invisible} ${E.arrow} Press **Verify** below to start.`,
     );
 
   const row = new ActionRowBuilder().addComponents(

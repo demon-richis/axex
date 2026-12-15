@@ -399,6 +399,7 @@ async function autoSetup(guild, options = {}) {
               PermissionFlagsBits.ViewChannel,
               PermissionFlagsBits.SendMessages,
               PermissionFlagsBits.ReadMessageHistory,
+              PermissionFlagsBits.UseExternalEmojis,
             ]),
           ],
           channelByName.get("verify"),
