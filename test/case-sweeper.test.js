@@ -276,12 +276,20 @@ test("menu expiry is skipped when only claimExpired is injected", async () => {
 });
 
 test("one menu row failure is isolated and later rows still update", async () => {
-  const dueRows = [makeRow("62345678", { id: "menu-first" }), makeRow("62345679", { id: "menu-second" })];
+  const dueRows = [
+    makeRow("62345678", { id: "menu-first" }),
+    makeRow("62345679", { id: "menu-second" }),
+    makeRow("62345680", { id: "menu-third" }),
+  ];
   const marked = [];
   const sweeper = createCaseSweeper({ guilds: { cache: new Map([ ["guild-1", {}] ]) } }, {
     claimExpired: async () => [],
     listMenuExpiry: async () => dueRows,
-    markMenuDisabled: async (id) => { marked.push(id); return id === "menu-first" ? null : { id }; },
+    markMenuDisabled: async (id) => {
+      marked.push(id);
+      if (id === "menu-third") throw new Error("database update failed");
+      return id === "menu-second" ? null : { id };
+    },
     disableCaseMenu: async (_guild, row) => {
       if (row.id === "menu-first") throw new Error("Discord edit failed");
       return "disabled";
@@ -289,7 +297,7 @@ test("one menu row failure is isolated and later rows still update", async () =>
     menuCheckEveryMs: 0,
   });
   await sweeper.sweepMenus();
-  assert.deepEqual(marked, ["menu-second"]);
+  assert.deepEqual(marked, ["menu-second", "menu-third"]);
   await sweeper.stop();
 });
 
