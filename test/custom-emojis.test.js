@@ -31,7 +31,7 @@ const expectedCustomEmojis = {
   cooldown: '<:Axex_Cooldown:1582357109025148938>',
   arrow: '<:Axex_Arrow:1582357531345424384>',
   user: '<:Axex_User:1582358001032106164>',
-  loading: '<:Axex_Loading:1582359118755274904>',
+  loading: '<a:Axex_Loading:1582359118755274904>',
   link: '<:Axex_Link:1582359646398582926>',
   creation: '<:Axex_Create:1582360258184216636>',
   owner: '<:Axex_Owner:1582360871949312061>',
@@ -39,7 +39,7 @@ const expectedCustomEmojis = {
   protected: '<:Axex_Protected:1582362421367152752>',
   reminder: '<:Axex_Reminder:1582363120679129159>',
   scan: '<:Axex_Scan:1582363957899829380>',
-  captcha: '<:Axex_Captcha:1582366380051665047>',
+  captcha: '<:Axex_Captcha:1582782941916958762>',
   pending: '<:Axex_Panding:1582372695729774592>',
   unverified: '<:Axex_Unverified:1582374587214077992>',
   suspicious: '<:Axex_Suspicious:1582382895115542618>',
@@ -63,6 +63,7 @@ test('compatibility aliases resolve to the updated custom emoji references', () 
   assert.equal(E.unverified, expectedCustomEmojis.unverified);
   assert.equal(E.suspicious, expectedCustomEmojis.suspicious);
   assert.equal(E.verified, expectedCustomEmojis.verified);
+  assert.match(E.loading, /^<a:Axex_Loading:\d+>$/);
 });
 
 test('verification panel uses AxeX custom emojis and preserves its buttons', () => {

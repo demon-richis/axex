@@ -1,5 +1,6 @@
 // Axex custom emoji catalog. IDs and names must match the Discord emoji assets.
-const emoji = (name, id) => `<:${name}:${id}>`;
+const emoji = (name, id, animated = false) =>
+  animated ? `<a:${name}:${id}>` : `<:${name}:${id}>`;
 
 const E = {
   support: emoji('Axex_Support', '1581579869639409704'),
@@ -28,7 +29,7 @@ const E = {
   cooldown: emoji('Axex_Cooldown', '1582357109025148938'),
   arrow: emoji('Axex_Arrow', '1582357531345424384'),
   user: emoji('Axex_User', '1582358001032106164'),
-  loading: emoji('Axex_Loading', '1582359118755274904'),
+  loading: emoji('Axex_Loading', '1582359118755274904', true),
   link: emoji('Axex_Link', '1582359646398582926'),
   creation: emoji('Axex_Create', '1582360258184216636'),
   owner: emoji('Axex_Owner', '1582360871949312061'),
@@ -36,7 +37,7 @@ const E = {
   protected: emoji('Axex_Protected', '1582362421367152752'),
   reminder: emoji('Axex_Reminder', '1582363120679129159'),
   scan: emoji('Axex_Scan', '1582363957899829380'),
-  captcha: emoji('Axex_Captcha', '1582366380051665047'),
+  captcha: emoji('Axex_Captcha', '1582782941916958762'),
   pending: emoji('Axex_Panding', '1582372695729774592'),
   unverified: emoji('Axex_Unverified', '1582374587214077992'),
   suspicious: emoji('Axex_Suspicious', '1582382895115542618'),
