@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { Collection, EmbedBuilder, PermissionFlagsBits, PermissionsBitField } = require("discord.js");
-const { preflight } = require("../src/setup/autoSetup");
+const { preflight, setVerificationRolePositions } = require("../src/setup/autoSetup");
 const { parsePrefixMessage } = require("../src/prefix/handler");
 const messages = require("../src/config/messages/setup");
 const { PROMPT_TTL_MS, isPromptExpired } = require("../src/events/channelSetupPrompt");
@@ -29,6 +29,46 @@ test("preflight blocks when Axex highest role is not the top role", async () => 
     assert.equal(error.topPosition, 10);
     return true;
   });
+});
+
+test("role positioning uses the refreshed bot role position after creating roles", async () => {
+  const roleCache = new Collection([
+    ["verified", { id: "verified", position: 1 }],
+    ["unverified", { id: "unverified", position: 2 }],
+    ["quarantined", { id: "quarantined", position: 3 }],
+    ["bot", { id: "bot", position: 1 }],
+  ]);
+  const botHighest = roleCache.get("bot");
+  let positions;
+  const guild = {
+    roles: {
+      cache: roleCache,
+      async fetch() {
+        botHighest.position = 4;
+      },
+      async setPositions(nextPositions) {
+        positions = nextPositions;
+        for (const { role, position } of nextPositions)
+          roleCache.get(role).position = position;
+      },
+    },
+    members: {
+      async fetchMe() {
+        return { roles: { highest: botHighest } };
+      },
+    },
+  };
+
+  await setVerificationRolePositions(guild, {
+    verified: roleCache.get("verified"),
+    unverified: roleCache.get("unverified"),
+    quarantined: roleCache.get("quarantined"),
+  });
+
+  assert.deepEqual(
+    positions.map(({ role, position }) => [role, position]),
+    [["quarantined", 3], ["unverified", 2], ["verified", 1]],
+  );
 });
 
 test("prefix parser accepts dollar and bot-mention prefixes", () => {

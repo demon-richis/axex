@@ -143,18 +143,21 @@ function hierarchyStatus(guild, botMember, roles = []) {
   return { hierarchyOk: Boolean(botHighest && botHighest.id === topRole?.id && expected), botHighest };
 }
 
-async function setVerificationRolePositions(guild, botMember, roles) {
+async function setVerificationRolePositions(guild, roles) {
+  await guild.roles.fetch();
+  const botMember = await guild.members.fetchMe();
+  const botHighest = botMember.roles.highest;
   const target = [roles.quarantined, roles.unverified, roles.verified].filter(Boolean);
   if (target.length !== 3) throw new Error("All verification roles are required for hierarchy placement");
-  const positions = target.map((role, index) => ({ role: role.id, position: botMember.roles.highest.position - 1 - index }));
+  const positions = target.map((role, index) => ({ role: role.id, position: botHighest.position - 1 - index }));
   await guild.roles.setPositions(positions, { reason: "Axex setup: place verification roles below bot" });
   guild.roles.cache.forEach((role) => {
     const entry = positions.find((item) => item.role === role.id);
     if (entry) role.position = entry.position;
   });
-  const valid = target.every((role, index) => guild.roles.cache.get(role.id)?.position === botMember.roles.highest.position - 1 - index);
+  const valid = target.every((role, index) => guild.roles.cache.get(role.id)?.position === botHighest.position - 1 - index);
   if (!valid) throw new Error("Verification roles were not placed contiguously below Axex");
-  return true;
+  return botMember;
 }
 
 async function deleteResources(resources, completed, failed) {
@@ -402,7 +405,7 @@ async function autoSetup(guild, options = {}) {
           completed,
           failed,
         );
-        await setVerificationRolePositions(guild, botMember, {
+        botMember = await setVerificationRolePositions(guild, {
           verified: verifiedRole,
           unverified: unverifiedRole,
           quarantined: role,
@@ -734,4 +737,10 @@ async function autoSetup(guild, options = {}) {
   }
 }
 
-module.exports = { autoSetup, inspectResources, preflight, SetupError };
+module.exports = {
+  autoSetup,
+  inspectResources,
+  preflight,
+  setVerificationRolePositions,
+  SetupError,
+};

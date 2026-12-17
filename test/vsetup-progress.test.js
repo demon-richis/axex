@@ -145,6 +145,9 @@ function makeGuild({
   const roleManager = {
     cache: rolesCache,
     everyone,
+    async fetch() {
+      return rolesCache;
+    },
     async setPositions(positions) {
       for (const item of positions) {
         const role = rolesCache.get(item.role);
