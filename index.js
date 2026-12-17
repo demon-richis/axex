@@ -20,12 +20,19 @@ const {
 const botVerificationMonitor = require("./src/monitoring/botVerificationMonitor");
 const { logRoleHealth } = require("./src/utils/roleHealth");
 const { createShutdownCoordinator } = require("./src/utils/shutdown");
+const prefixHandler = require("./src/prefix/handler");
+const channelSetupPrompt = require("./src/events/channelSetupPrompt");
 
 function createClient() {
   return new Client({
     intents: [
       GatewayIntentBits.Guilds,
       GatewayIntentBits.GuildMembers,
+      GatewayIntentBits.GuildMessages,
+      // MessageContent is privileged; enable it in the Developer Portal.
+      // Verified bots above 100 servers need Discord approval. Mention-prefixed
+      // messages still work without this intent.
+      GatewayIntentBits.MessageContent,
     ],
   });
 }
@@ -99,6 +106,18 @@ async function start() {
   client.on("guildMemberAdd", (member) => {
     if (shuttingDown) return;
     trackOperation(memberAdd.execute(member, client), "guildMemberAdd");
+  });
+  client.on("messageCreate", (message) => {
+    if (shuttingDown) return;
+    trackOperation(prefixHandler.execute(message, client), "Prefix command");
+  });
+  client.on("channelCreate", (channel) => {
+    if (shuttingDown) return;
+    trackOperation(channelSetupPrompt.promptChannel(channel, "created"), "Channel setup prompt");
+  });
+  client.on("channelUpdate", (_oldChannel, channel) => {
+    if (shuttingDown) return;
+    trackOperation(channelSetupPrompt.promptChannel(channel, "updated"), "Channel update prompt");
   });
   stopBotVerificationMonitor = registerBotVerificationMonitors(client, () => shuttingDown, trackOperation);
   client.on("interactionCreate", (interaction) => {

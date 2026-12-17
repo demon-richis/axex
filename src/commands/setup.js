@@ -1,15 +1,17 @@
 const { MessageFlags } = require("discord.js");
 const { randomUUID } = require("node:crypto");
-const { saveMemberRoleIds } = require("../db/client");
+const { saveMemberRoleIds, getGuildConfig } = require("../db/client");
 const embeds = require("../config/messages");
 const { isAxexAdmin } = require("../utils/axexAdmin");
 const {
   autoSetup,
   inspectResources,
+  preflight,
   SetupError,
 } = require("../setup/autoSetup");
 
 const pendingSetups = new Map();
+const setupLocks = new Map();
 const PROGRESS_STEPS = 13;
 const PENDING_SETUP_TTL_MS = 10 * 60 * 1000;
 
@@ -38,6 +40,11 @@ function consumePendingSetup(token) {
   const pending = pendingSetups.get(token);
   pendingSetups.delete(token);
   return pending || null;
+}
+
+function releaseSetupLock(guildId, token = null) {
+  const current = setupLocks.get(guildId);
+  if (!current || !token || current.token === token) setupLocks.delete(guildId);
 }
 
 async function runSetup(
@@ -91,6 +98,8 @@ async function runSetup(
         components: [],
       })
       .catch(() => {});
+  } finally {
+    releaseSetupLock(interaction.guild?.id);
   }
 }
 
@@ -124,7 +133,7 @@ async function execute(interaction) {
     await executeDeferred(interaction);
   } catch (error) {
     console.error("[Setup] Request failed:", error?.code || error?.name || "unknown");
-    await interaction.editReply({ embeds: [embeds.setup.permissionDenied()] }).catch(() => {});
+    await interaction.editReply({ embeds: [embeds.setup.failure([], [error?.message || "Setup could not be started."]) ] }).catch(() => {});
   }
 }
 
@@ -135,6 +144,22 @@ async function executeDeferred(interaction) {
   }
   if (!(await isAxexAdmin(interaction.guild.id, interaction.user.id, interaction.guild.ownerId))) {
     await interaction.editReply({ embeds: [embeds.setup.permissionDenied()] });
+    return;
+  }
+
+  if (setupLocks.has(interaction.guild.id)) {
+    await interaction.editReply({ embeds: [embeds.setup.alreadyRunning()] });
+    return;
+  }
+  try {
+    await preflight(interaction.guild);
+  } catch (error) {
+    if (error.code === "BOT_ROLE_NOT_TOP") {
+      const refreshToken = beginPendingSetup(interaction.guild.id, interaction.user.id, "preflight", [], 60, {});
+      setupLocks.set(interaction.guild.id, { userId: interaction.user.id, token: refreshToken });
+      error.refreshToken = refreshToken;
+    }
+    await interaction.editReply({ embeds: [embeds.setup.preflightFailure(error)] });
     return;
   }
 
@@ -185,12 +210,13 @@ async function executeDeferred(interaction) {
     timeoutSeconds,
     settings,
   );
+  setupLocks.set(interaction.guild.id, { userId: interaction.user.id, token });
   await interaction.editReply(embeds.setup.configureRolesPrompt(token));
 }
 
 async function handleSetupButton(interaction) {
   const match =
-    /^axex_setup_(start|reconfigure|cancel|use|create|delete|delete_confirm)_([0-9a-f-]{36})$/.exec(
+    /^axex_setup_(start|refresh|reconfigure|cancel|use|create|delete|delete_confirm)_([0-9a-f-]{36})$/.exec(
       interaction.customId,
     );
   if (!match) return false;
@@ -203,8 +229,23 @@ async function handleSetupButton(interaction) {
     return true;
   }
 
+  if (action === "refresh" && pending.stage === "preflight") {
+    try {
+      await preflight(interaction.guild);
+      consumePendingSetup(token);
+      const nextToken = beginPendingSetup(interaction.guild.id, interaction.user.id, "roles", [], pending.timeoutSeconds, pending.settings);
+      setupLocks.set(interaction.guild.id, { userId: interaction.user.id, token: nextToken });
+      await interaction.update(embeds.setup.configureRolesPrompt(nextToken));
+    } catch (error) {
+      error.refreshToken = token;
+      await interaction.update(embeds.setup.preflightFailure(error));
+    }
+    return true;
+  }
+
   if (action === "cancel") {
     consumePendingSetup(token);
+    releaseSetupLock(interaction.guild?.id, token);
     await interaction.update({
       embeds: [embeds.setup.cancelled()],
       components: [],
@@ -213,7 +254,7 @@ async function handleSetupButton(interaction) {
   }
   if (action === "reconfigure" && pending.stage === "confirm") {
     const { memberRoleIds } = consumePendingSetup(token);
-    const resources = inspectResources(interaction.guild);
+    const resources = inspectResources(interaction.guild, await getGuildConfig(interaction.guild.id) || {});
     const choiceToken = beginPendingSetup(
       interaction.guild.id,
       interaction.user.id,
@@ -258,6 +299,7 @@ async function handleSetupButton(interaction) {
   }
 
   consumePendingSetup(token);
+  releaseSetupLock(interaction.guild.id, token);
   await interaction.update({
     embeds: [embeds.setup.confirmationExpired()],
     components: [],
@@ -284,7 +326,7 @@ async function handleRoleSelect(interaction) {
     return true;
   }
   consumePendingSetup(token);
-  const resources = inspectResources(interaction.guild);
+  const resources = inspectResources(interaction.guild, await getGuildConfig(interaction.guild.id) || {});
   const choiceToken = beginPendingSetup(
     interaction.guild.id,
     interaction.user.id,
@@ -307,4 +349,6 @@ module.exports = {
   beginPendingSetup,
   runSetup,
   inspectResources,
+  releaseSetupLock,
+  setupLocks,
 };

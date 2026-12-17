@@ -43,7 +43,7 @@ async function syncAllGuilds(client) {
       const unverifiedRole = guild.roles.cache.get(config.unverified_role_id);
       const verifiedRole = guild.roles.cache.get(config.verified_role_id);
       const quarantinedRole = guild.roles.cache.get(config.quarantined_role_id);
-      const botRole = guild.members.me?.roles.highest;
+      const botRole = guild.members.me?.roles.botRole || guild.roles.cache.get(guild.client.user.id);
 
       if (!verifyChannel || !unverifiedRole || !verifiedRole || !quarantinedRole || !botRole) continue;
 
@@ -120,13 +120,14 @@ async function syncAllGuilds(client) {
             ? await verifyChannel.messages.fetch(config.panel_message_id).catch(() => null)
             : null;
 
-          if (existingMessage) {
-            await existingMessage.delete().catch(() => {});
+          const hasPanel = existingMessage?.components?.some((row) =>
+            row.components?.some((component) => component.customId === "axex_verify_start"),
+          );
+          if (!hasPanel) {
+            const panel = await verifyChannel.send(messages.verify.permanentPanel(guild.name));
+            await savePanelMessageId(guild.id, panel.id);
+            console.log(`[Axex] Sent missing verify panel in ${guild.name}`);
           }
-
-          const panel = await verifyChannel.send(messages.verify.permanentPanel(guild.name));
-          await savePanelMessageId(guild.id, panel.id);
-          console.log(`[Axex] Refreshed verify panel in ${guild.name}`);
         } catch (error) {
 
           console.error('[Axex] Panel refresh failed:', error);
