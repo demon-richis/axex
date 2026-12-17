@@ -15,12 +15,25 @@ const promptedAt = new Map();
 const GRACE_MS = 5000;
 const PROMPT_TTL_MS = 24 * 60 * 60 * 1000;
 
+function isPromptExpired(createdTimestamp, now = Date.now()) {
+  return now - createdTimestamp > PROMPT_TTL_MS;
+}
+
 function hasAxexDeny(channel, config) {
   return [config.unverified_role_id, config.quarantined_role_id].filter(Boolean).every((id) => channel.permissionOverwrites.cache?.get(id)?.deny?.has?.(PermissionFlagsBits.ViewChannel));
 }
 
-async function promptChannel(channel, reason = "created") {
+function overwritesChanged(oldChannel, channel) {
+  const serialize = (value) => [...(value?.cache?.values?.() || [])]
+    .map((item) => `${item.id}:${item.allow?.bitfield || 0}:${item.deny?.bitfield || 0}`)
+    .sort()
+    .join("|");
+  return serialize(oldChannel?.permissionOverwrites) !== serialize(channel?.permissionOverwrites);
+}
+
+async function promptChannel(channel, reason = "created", oldChannel = null) {
   if (!isSupportedGuildChannel(channel) || channel.isThread?.() || isAxexChannel(channel)) return false;
+  if (reason === "updated" && !overwritesChanged(oldChannel, channel)) return false;
   const config = await getGuildConfig(channel.guild.id);
   if (!config?.setup_done || await isIgnoredOrInIgnoredCategory(channel.guild, channel)) return false;
   if (reason === "updated" && hasAxexDeny(channel, config)) return false;
@@ -47,6 +60,8 @@ module.exports = {
   editingChannels,
   promptedAt,
   promptChannel,
+  overwritesChanged,
   markEditing,
   PROMPT_TTL_MS,
+  isPromptExpired,
 };

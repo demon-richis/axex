@@ -283,15 +283,17 @@ module.exports.existingResources = (resources) => {
   }
   const roles = expectedRoles
     .map(
-      (name) =>
-        `${E.invisible} ${E.invisible} ${foundRoles.has(name) ? E.success : E.creation} **${name}** — ${foundRoles.has(name) ? "already exists" : "will be created"}`,
+      (name) => {
+        const role = resources.roles.find((item) => item.name === name);
+        return `${E.invisible} ${E.invisible} ${role ? E.success : E.creation} **${name}** — ${role ? (role.foundByName ? "found by name, will be reused" : "already exists") : "will be created"}`;
+      },
     )
     .join("\n");
   const channels = expectedChannels
     .map((name) => {
       const channel = resources.channels.find((item) => item.name === name);
       return channel
-        ? `${E.invisible} ${E.invisible} ${E.success} <#${channel.id}> — already exists`
+        ? `${E.invisible} ${E.invisible} ${E.success} <#${channel.id}> — ${channel.foundByName ? "found by name, will be reused" : "already exists"}`
         : `${E.invisible} ${E.invisible} ${E.creation} **#${name}** — will be created`;
     })
     .join("\n");

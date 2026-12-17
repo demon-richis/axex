@@ -101,6 +101,12 @@ function makeChannel(name, type = ChannelType.GuildText) {
         preservedOverwrites.clear();
       },
     },
+    permissionsFor() {
+      return new PermissionsBitField([
+        PermissionFlagsBits.ViewChannel,
+        PermissionFlagsBits.ManageRoles,
+      ]);
+    },
     messages: {
       async fetch(messageId) {
         if (messageId === dbState.panelMessageId) return { id: messageId };
@@ -139,6 +145,13 @@ function makeGuild({
   const roleManager = {
     cache: rolesCache,
     everyone,
+    async setPositions(positions) {
+      for (const item of positions) {
+        const role = rolesCache.get(item.role);
+        if (role) role.position = item.position;
+      }
+      return positions;
+    },
     async create(options) {
       if (options.name === failRole)
         throw new Error("mock role operation failure");
@@ -184,8 +197,12 @@ function makeGuild({
           PermissionFlagsBits.ManageChannels,
           PermissionFlagsBits.ViewChannel,
           PermissionFlagsBits.SendMessages,
+          PermissionFlagsBits.EmbedLinks,
+          PermissionFlagsBits.ReadMessageHistory,
+          PermissionFlagsBits.UseExternalEmojis,
+          PermissionFlagsBits.ManageThreads,
         ]),
-        roles: { highest },
+        roles: { highest, botRole },
       },
       async fetchMe() {
         return this.me;

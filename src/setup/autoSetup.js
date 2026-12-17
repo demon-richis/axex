@@ -16,6 +16,7 @@ const {
   getBotOverwriteTarget,
   applyAxexRestrictions,
   canManageChannel,
+  isAxexChannel,
   isIgnoredOrInIgnoredCategory,
   isSupportedGuildChannel,
 } = require("./restrictions");
@@ -267,7 +268,7 @@ async function positionQuarantinedRole(
   }
 }
 
-async function hideExistingChannels(guild, roleIds, excludedChannelIds, completed, failed, warnings = [], onProgress) {
+async function hideExistingChannels(guild, roleIds, memberRoleIds, excludedChannelIds, completed, failed, warnings = [], onProgress) {
   const me = guild.members.me;
   let updated = 0;
   let processed = 0;
@@ -275,12 +276,12 @@ async function hideExistingChannels(guild, roleIds, excludedChannelIds, complete
   const categories = [...guild.channels.cache.values()].filter((channel) => channel.type === ChannelType.GuildCategory);
   const children = new Set(categories.flatMap((category) => [...guild.channels.cache.values()].filter((channel) => channel.parentId === category.id && channel.permissionsLocked).map((channel) => channel.id)));
   for (const channel of [...categories, ...guild.channels.cache.values()]) {
-    if (!isSupportedGuildChannel(channel) || channel.isThread?.() || excludedChannelIds.has(channel.id) || children.has(channel.id)) continue;
+    if (!isSupportedGuildChannel(channel) || channel.isThread?.() || excludedChannelIds.has(channel.id) || isAxexChannel(channel) || children.has(channel.id)) continue;
     if (await isIgnoredOrInIgnoredCategory(guild, channel)) continue;
     if (!canManageChannel(channel, me)) { skipped.push({ channelId: channel.id, name: channel.name, reason: "Axex cannot manage permissions here", code: "MISSING_ACCESS" }); continue; }
     try {
       await applyAxexRestrictions(channel, { unverifiedRoleId: roleIds[0], quarantinedRoleId: roleIds[1], reason: "Axex setup: restrict unverified or quarantined access" });
-      const memberAllows = (roleIds[2] ? [roleIds[2]] : []).filter((id) => channel.permissionOverwrites.cache?.get(id)?.allow?.has?.(PermissionFlagsBits.ViewChannel));
+      const memberAllows = (memberRoleIds || []).filter((id) => channel.permissionOverwrites.cache?.get(id)?.allow?.has?.(PermissionFlagsBits.ViewChannel));
       if (memberAllows.length) warnings.push(`${channel.name}: a selected member role explicitly allows ViewChannel`);
       updated += 1;
     } catch (error) {
@@ -306,13 +307,13 @@ async function autoSetup(guild, options = {}) {
   };
   let currentStep = 1;
   const progress = options.onProgress;
+  let botMember;
+  let botHighest;
   try {
     const preflightResult = await preflight(guild);
     botMember = preflightResult.me;
     botHighest = preflightResult.botHighest;
     let resources = inspectResources(guild, await getGuildConfig(guild.id) || {});
-    let botMember;
-    let botHighest;
     await performStep(
       progress,
       1,
@@ -401,15 +402,15 @@ async function autoSetup(guild, options = {}) {
           completed,
           failed,
         );
+        await setVerificationRolePositions(guild, botMember, {
+          verified: verifiedRole,
+          unverified: unverifiedRole,
+          quarantined: role,
+        });
+        stats.hierarchyOk = hierarchyStatus(guild, botMember, [role, unverifiedRole, verifiedRole]).hierarchyOk;
         return role;
       },
     );
-
-    currentStep = 5;
-    await performStep(progress, 5, "Verification roles positioned below Axex", async () => {
-      await setVerificationRolePositions(guild, botMember, { verified: verifiedRole, unverified: unverifiedRole, quarantined: quarantinedRole });
-      stats.hierarchyOk = hierarchyStatus(guild, botMember, [quarantinedRole, unverifiedRole, verifiedRole]).hierarchyOk;
-    });
 
     const botPermissionId = getBotOverwriteTarget(guild);
     const everyoneId = guild.roles.everyone.id;
@@ -536,7 +537,7 @@ async function autoSetup(guild, options = {}) {
       9,
       "Channel visibility restrictions applied",
       async () => {
-        const result = await hideExistingChannels(guild, roleIdsToRestrict, excludedIds, completed, failed, warnings, progress);
+        const result = await hideExistingChannels(guild, roleIdsToRestrict, options.memberRoleIds || [], excludedIds, completed, failed, warnings, progress);
         stats.channelsSkipped = result.skipped;
         return result.updated;
       },
@@ -727,7 +728,8 @@ async function autoSetup(guild, options = {}) {
       "Operation could not be confirmed",
     );
     if (error instanceof SetupError) throw error;
-    failed.push("Unexpected setup error");
+    console.error(`[Axex Setup] Unexpected error (${error?.code || "UNKNOWN"}): ${error?.message || error}`);
+    failed.push(`Unexpected setup error (${error?.code || "UNKNOWN"}: ${error?.message || "unknown reason"})`);
     throw new SetupError(completed, failed);
   }
 }

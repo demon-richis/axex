@@ -147,6 +147,13 @@ async function executeDeferred(interaction) {
     return;
   }
 
+  const earlyMemberTimeout = interaction.options.getInteger("member-timeout-minutes") ?? 0;
+  const earlyReminder = interaction.options.getInteger("timeout-reminder-minutes") ?? 30;
+  if (earlyMemberTimeout > 0 && earlyReminder >= earlyMemberTimeout) {
+    await interaction.editReply({ content: "The reminder must be sent before the member timeout." });
+    return;
+  }
+
   if (setupLocks.has(interaction.guild.id)) {
     await interaction.editReply({ embeds: [embeds.setup.alreadyRunning()] });
     return;
@@ -211,6 +218,13 @@ async function executeDeferred(interaction) {
     settings,
   );
   setupLocks.set(interaction.guild.id, { userId: interaction.user.id, token });
+  const lockTimer = setTimeout(() => {
+    if (setupLocks.get(interaction.guild.id)?.token === token) {
+      setupLocks.delete(interaction.guild.id);
+      pendingSetups.delete(token);
+    }
+  }, PENDING_SETUP_TTL_MS);
+  lockTimer.unref?.();
   await interaction.editReply(embeds.setup.configureRolesPrompt(token));
 }
 

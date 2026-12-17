@@ -9,7 +9,7 @@ const { isAxexAdmin } = require("../utils/axexAdmin");
 const { sendLiveUpdate } = require("../utils/liveUpdate");
 const { addIgnoredChannel } = require("../db/client");
 const { applyAxexRestrictions } = require("../setup/restrictions");
-const { markEditing, PROMPT_TTL_MS } = require("../events/channelSetupPrompt");
+const { markEditing, isPromptExpired } = require("../events/channelSetupPrompt");
 
 async function execute(interaction) {
   if (interaction.isStringSelectMenu() && /^vlog:[1-9][0-9]{7}$/.test(interaction.customId)) {
@@ -160,7 +160,7 @@ async function execute(interaction) {
       await interaction.reply({ embeds: [embeds.setup.permissionDenied()], flags: MessageFlags.Ephemeral });
       return;
     }
-    if (Date.now() - (interaction.message?.createdTimestamp || Date.now()) > PROMPT_TTL_MS) {
+    if (isPromptExpired(interaction.message?.createdTimestamp || Date.now())) {
       await interaction.update({ embeds: [embeds.setup.channelPromptExpired()], components: [] });
       return;
     }
