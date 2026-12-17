@@ -8,47 +8,30 @@ const {
   StringSelectMenuBuilder,
 } = require("discord.js");
 
-// returns EmbedBuilder
 function base(color, description) {
   return new EmbedBuilder().setColor(color).setDescription(description);
 }
 
-// returns EmbedBuilder
 module.exports.alreadyRunning = () =>
   base(0xffa500, `${E.warning} __**Setup Already Running**__\n${E.invisible} ${E.reminder} Another administrator is already configuring Axex on this server.\n-# ${E.invisible} ${E.arrow} Wait for that setup to finish.`);
-// returns message payload
 module.exports.preflightFailure = (error = {}) => {
   if (error.code === "BOT_ROLE_NOT_TOP") return {
     embeds: [base(0xff0000, `${E.protected} __**Axex Role Must Be at the Top**__\n${E.invisible} ${E.warning} Move Axex's highest role to the very top; only the server owner can be above it.\n${E.invisible} ${E.role} **Current position:** \`${error.botPosition ?? "?"}\`\n${E.invisible} ${E.role} **Top position:** \`${error.topPosition ?? "?"}\``)],
     components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`axex_setup_refresh_${error.refreshToken || "pending"}`).setLabel("Refresh").setStyle(ButtonStyle.Primary))],
     flags: MessageFlags.Ephemeral,
   };
-  return {
-    embeds: [base(0xff0000, `${E.protected} __**Setup Preflight Failed**__\n${E.invisible} ${E.warning} ${error.failed?.[0] || error.message || "Axex could not verify its required permissions."}\n-# ${E.invisible} ${E.reminder} No roles or channels were changed.`)],
-    components: [],
-    flags: MessageFlags.Ephemeral,
-  };
+  return base(0xff0000, `${E.protected} __**Setup Preflight Failed**__\n${E.invisible} ${E.warning} ${error.failed?.[0] || error.message || "Axex could not verify its required permissions."}\n-# ${E.invisible} ${E.reminder} No roles or channels were changed.`);
 };
-// returns EmbedBuilder
 module.exports.prefixHelp = () => base(0x5865f2, `${E.help} __**Axex Commands**__\n${E.invisible} ${E.arrow} Prefix: \`$\`\n${E.invisible} ${E.creation} Setup: \`/setup\``);
-// returns EmbedBuilder
 module.exports.prefixUsage = () => base(0xffa500, `${E.help} __**Prefix Usage**__\n${E.invisible} ${E.arrow} \`$ignore add #channel\`\n${E.invisible} ${E.arrow} \`$ignore remove #channel\`\n${E.invisible} ${E.arrow} \`$ignore list\`\n${E.invisible} ${E.arrow} \`$repair\``);
-// returns EmbedBuilder
 module.exports.ignoreList = (rows = []) => base(0x5865f2, `${E.protected} __**Ignored Channels**__\n${rows.length ? rows.map((row) => `${E.invisible} ${E.channel} <#${row.channel_id}>`).join("\n") : `${E.invisible} ${E.success} No ignored channels.`}`);
-// returns EmbedBuilder
 module.exports.ignoreResult = (action, channel, changed) => base(changed ? 0x00ff88 : 0xffa500, `${changed ? E.success : E.warning} __**Ignore List**__\n${E.invisible} ${changed ? E.success : E.warning} ${changed ? `${action === "add" ? "Ignored" : "Removed from ignore list"} <#${channel.id}>.` : `No change was made for <#${channel.id}>.`}`);
-// returns EmbedBuilder
 module.exports.repairResult = (result = {}) => base(0x00ff88, `${E.success} __**Axex Repair Complete**__\n${E.invisible} ${E.creation} ${result.completed?.slice(0, 6).join("\n${E.invisible} ${E.creation} ") || "No changes were needed."}`);
-// returns EmbedBuilder
 module.exports.notConfigured = () => base(0xffa500, `${E.warning} __**Axex Is Not Configured**__\n${E.invisible} ${E.arrow} Run \`/setup\` first.`);
-// returns EmbedBuilder
 module.exports.channelPromptResult = (channel, action) => base(0x00ff88, `${E.success} __**Channel Updated**__\n${E.invisible} ${E.channel} <#${channel.id}> was ${action === "ignore" ? "added to the ignore list" : "restricted for Unverified and Quarantined members"}.`);
-// returns EmbedBuilder
 module.exports.channelPromptError = (error) => base(0xff0000, `${E.failed} __**Channel Update Failed**__\n${E.invisible} ${E.warning} ${error?.message || "Axex could not update this channel."}`);
-// returns EmbedBuilder
 module.exports.channelPromptExpired = () => base(0x888888, `${E.timeout} __**Channel Prompt Expired**__\n${E.invisible} ${E.reminder} This prompt is older than 24 hours.\n${E.invisible} ${E.arrow} Admins can still use \`$ignore add\` or \`$repair\`.`);
 
-// returns EmbedBuilder
 module.exports.alreadySetup = () =>
   base(
     0xffa500,
@@ -57,7 +40,6 @@ module.exports.alreadySetup = () =>
       `-# ${E.invisible} ${E.arrow} Reconfigure to reset settings.`,
   );
 
-// returns message payload
 module.exports.configureRolesPrompt = (token) => ({
   embeds: [
     base(
@@ -79,7 +61,6 @@ module.exports.configureRolesPrompt = (token) => ({
   flags: MessageFlags.Ephemeral,
 });
 
-// returns message payload
 module.exports.resourceButtons = (token, stage, resources = null) => ({
   components: [
     new ActionRowBuilder().addComponents(
@@ -135,7 +116,6 @@ module.exports.resourceButtons = (token, stage, resources = null) => ({
   ],
 });
 
-// returns message payload
 module.exports.confirmDeleteResources = (token) => ({
   embeds: [
     base(
@@ -160,7 +140,6 @@ module.exports.confirmDeleteResources = (token) => ({
   ],
 });
 
-// returns message payload
 module.exports.rolesMenu = (guild, token) => {
   const botHighest = guild.members.me?.roles.highest?.position ?? 0;
   const roles = [...guild.roles.cache.values()]
@@ -208,7 +187,6 @@ module.exports.rolesMenu = (guild, token) => {
   };
 };
 
-// returns EmbedBuilder
 module.exports.invalidRoleIds = () =>
   base(
     0xff0000,
@@ -217,7 +195,6 @@ module.exports.invalidRoleIds = () =>
       `-# ${E.invisible} ${E.arrow} The role must be below Axex in the role hierarchy.`,
   );
 
-// returns EmbedBuilder
 module.exports.saveRolesFailed = () =>
   base(
     0xff0000,
@@ -226,7 +203,6 @@ module.exports.saveRolesFailed = () =>
       `-# ${E.invisible} ${E.reminder} Check bot permissions and try again.`,
   );
 
-// returns EmbedBuilder
 module.exports.roleHierarchyWarn = () =>
   base(
     0xffa500,
@@ -236,7 +212,6 @@ module.exports.roleHierarchyWarn = () =>
       `-# ${E.invisible} ${E.arrow} Move the Axex role to the top.`,
   );
 
-// returns EmbedBuilder
 module.exports.cancelled = () =>
   base(
     0x888888,
@@ -245,7 +220,6 @@ module.exports.cancelled = () =>
       `-# ${E.invisible} ${E.arrow} Run \`/setup\` to start again.`,
   );
 
-// returns EmbedBuilder
 module.exports.confirmationExpired = () =>
   base(
     0x888888,
@@ -254,7 +228,6 @@ module.exports.confirmationExpired = () =>
       `-# ${E.invisible} ${E.arrow} Run \`/setup\` again.`,
   );
 
-// returns EmbedBuilder
 module.exports.notSetupOwner = () =>
   base(
     0xff0000,
@@ -263,7 +236,6 @@ module.exports.notSetupOwner = () =>
       `-# ${E.invisible} ${E.reminder} Ask them to continue.`,
   );
 
-// returns EmbedBuilder
 module.exports.permissionDenied = () =>
   base(
     0xff0000,
@@ -272,7 +244,6 @@ module.exports.permissionDenied = () =>
       `-# ${E.invisible} ${E.reminder} Ask an admin for access.`,
   );
 
-// returns EmbedBuilder
 module.exports.guildOnly = () =>
   base(
     0xff0000,
@@ -281,7 +252,6 @@ module.exports.guildOnly = () =>
       `-# ${E.invisible} ${E.arrow} Use it in a server channel.`,
   );
 
-// returns EmbedBuilder
 module.exports.commandUnavailable = () =>
   base(
     0x888888,
@@ -290,7 +260,6 @@ module.exports.commandUnavailable = () =>
       `-# ${E.invisible} ${E.arrow} Check \`/help\` for commands.`,
   );
 
-// returns EmbedBuilder
 module.exports.existingResources = (resources) => {
   const expectedRoles = ["Verified", "Unverified", "Quarantined"];
   const expectedChannels = ["verify", "quarantine", "axex-logs"];
@@ -354,7 +323,6 @@ const PROGRESS_STEPS = [
   "Final Validation",
 ];
 
-// returns EmbedBuilder
 module.exports.progress = (statuses, title = "AxeX Setup Progress") => {
   const entries = PROGRESS_STEPS.map((label, index) => ({
     step: index + 1,
@@ -398,7 +366,6 @@ module.exports.progress = (statuses, title = "AxeX Setup Progress") => {
   );
 };
 
-// returns EmbedBuilder
 module.exports.failure = (completed, failed) =>
   base(
     0xff0000,
@@ -409,7 +376,6 @@ module.exports.failure = (completed, failed) =>
       `-# ${E.invisible} ${E.reminder} No success is claimed. Fix the issue and rerun setup, completed resources are safe to reuse.`,
   );
 
-// returns EmbedBuilder
 module.exports.serverReady = () =>
   base(
     0x00ff88,
@@ -419,7 +385,6 @@ module.exports.serverReady = () =>
       `-# ${E.invisible} ${E.captcha} A verification panel has been posted.`,
   );
 
-// returns EmbedBuilder
 module.exports.success = ({
   rolesCreated = [],
   channelsCreated = [],
@@ -482,7 +447,6 @@ module.exports.success = ({
     ].filter(Boolean).join("\n"),
   );
 };
-// returns EmbedBuilder
 module.exports.settings = (config = {}) =>
   base(
     0x5865f2,

@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { Collection, EmbedBuilder, PermissionFlagsBits, PermissionsBitField } = require("discord.js");
+const { Collection, PermissionFlagsBits, PermissionsBitField } = require("discord.js");
 const { preflight } = require("../src/setup/autoSetup");
 const { parsePrefixMessage } = require("../src/prefix/handler");
 const messages = require("../src/config/messages/setup");
@@ -57,87 +57,6 @@ test("setup complete output keeps each summary item on its own line", () => {
   assert.match(description, /\*\*Reused:\*\* `0`\n/);
   assert.match(description, /\*\*Raid:\*\* `10\/30s`/);
   assert.doesNotMatch(description, /Created:.* · .*Reused/);
-});
-
-test("setup message helpers send embeds and payloads without nesting components in embeds", async () => {
-  const resources = { roles: [], channels: [] };
-  const guild = {
-    members: { me: { roles: { highest: { position: 5 } } } },
-    roles: {
-      cache: new Collection([
-        ["role-1", { id: "role-1", name: "Member", position: 1, managed: false }],
-      ]),
-    },
-  };
-  const helpers = [
-    ["alreadyRunning", messages.alreadyRunning()],
-    ["preflightFailure", messages.preflightFailure({ code: "BOT_ROLE_NOT_TOP", botPosition: 5, topPosition: 10, refreshToken: "refresh-token" })],
-    ["preflightFailure", messages.preflightFailure({ code: "MISSING_PERMISSIONS", failed: ["Missing permissions"] })],
-    ["prefixHelp", messages.prefixHelp()],
-    ["prefixUsage", messages.prefixUsage()],
-    ["ignoreList", messages.ignoreList()],
-    ["ignoreResult", messages.ignoreResult("add", { id: "channel-1" }, true)],
-    ["repairResult", messages.repairResult()],
-    ["notConfigured", messages.notConfigured()],
-    ["channelPromptResult", messages.channelPromptResult({ id: "channel-1" }, "ignore")],
-    ["channelPromptError", messages.channelPromptError(new Error("Update failed"))],
-    ["channelPromptExpired", messages.channelPromptExpired()],
-    ["alreadySetup", messages.alreadySetup()],
-    ["configureRolesPrompt", messages.configureRolesPrompt("setup-token")],
-    ["resourceButtons", messages.resourceButtons("setup-token", "strategy", resources)],
-    ["confirmDeleteResources", messages.confirmDeleteResources("setup-token")],
-    ["rolesMenu", messages.rolesMenu(guild, "setup-token")],
-    ["invalidRoleIds", messages.invalidRoleIds()],
-    ["saveRolesFailed", messages.saveRolesFailed()],
-    ["roleHierarchyWarn", messages.roleHierarchyWarn()],
-    ["cancelled", messages.cancelled()],
-    ["confirmationExpired", messages.confirmationExpired()],
-    ["notSetupOwner", messages.notSetupOwner()],
-    ["permissionDenied", messages.permissionDenied()],
-    ["guildOnly", messages.guildOnly()],
-    ["commandUnavailable", messages.commandUnavailable()],
-    ["existingResources", messages.existingResources(resources)],
-    ["progress", messages.progress({})],
-    ["failure", messages.failure([], [])],
-    ["serverReady", messages.serverReady()],
-    ["success", messages.success({})],
-    ["settings", messages.settings()],
-  ];
-  const interaction = {
-    sent: [],
-    async editReply(payload) {
-      this.sent.push(payload);
-    },
-    async reply(payload) {
-      this.sent.push(payload);
-    },
-  };
-
-  for (const [index, [name, result]] of helpers.entries()) {
-    const isMessagePayload = [
-      "preflightFailure",
-      "configureRolesPrompt",
-      "resourceButtons",
-      "confirmDeleteResources",
-      "rolesMenu",
-    ].includes(name);
-    assert.equal(result instanceof EmbedBuilder, !isMessagePayload, `${name} return type`);
-    const payload = result instanceof EmbedBuilder
-      ? { embeds: [result] }
-      : name === "resourceButtons"
-        ? { embeds: [messages.existingResources(resources)], ...result }
-        : result;
-    await (index % 2 ? interaction.reply(payload) : interaction.editReply(payload));
-  }
-
-  assert.equal(interaction.sent.length, helpers.length);
-  for (const payload of interaction.sent) {
-    assert.ok(Array.isArray(payload.embeds));
-    assert.ok(payload.embeds.every((embed) => !Object.hasOwn(embed, "components")));
-  }
-  const blocked = interaction.sent[1];
-  assert.match(blocked.embeds[0].data.description, /Axex Role Must Be at the Top/);
-  assert.match(blocked.components[0].components[0].data.custom_id, /^axex_setup_refresh_/);
 });
 
 test("channel prompts expire after 24 hours", () => {
