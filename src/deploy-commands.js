@@ -23,7 +23,7 @@ const commands = [
     description: "Test whether Axex is responding",
   },
   {
-    name: "vsetup",
+    name: "setup",
     description: "Configure Axex verification system for this server",
     default_member_permissions: PermissionFlagsBits.ManageGuild.toString(),
     dm_permission: false,
