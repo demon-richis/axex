@@ -140,6 +140,48 @@ test("role positioning explains when setup roles are above Axex", async () => {
   assert.equal(positionUpdates, 0);
 });
 
+test("role positioning diagnostics include effective permissions and role editability", async () => {
+  const roleCache = new Collection([
+    ["verified", { id: "verified", name: "Verified", position: 3, managed: false, editable: true }],
+    ["unverified", { id: "unverified", name: "Unverified", position: 2, managed: false, editable: true }],
+    ["quarantined", { id: "quarantined", name: "Quarantined", position: 1, managed: false, editable: true }],
+    ["bot", { id: "bot", name: "Axex", position: 17, rawPosition: 17 }],
+  ]);
+  const botHighest = roleCache.get("bot");
+  const guild = {
+    roles: {
+      cache: roleCache,
+      async fetch() {},
+      async setPositions() {
+        throw Object.assign(new Error("Missing Permissions"), { code: 50013 });
+      },
+    },
+    members: {
+      async fetchMe() {
+        return {
+          permissions: { has: () => true },
+          roles: { highest: botHighest },
+        };
+      },
+    },
+  };
+
+  await assert.rejects(
+    () =>
+      setVerificationRolePositions(guild, {
+        verified: roleCache.get("verified"),
+        unverified: roleCache.get("unverified"),
+        quarantined: roleCache.get("quarantined"),
+      }),
+    (error) => {
+      assert.equal(error.code, 50013);
+      assert.match(error.message, /Manage Roles=true, Administrator=true/);
+      assert.match(error.message, /Quarantined \(quarantined\): 1 -> 16 \(managed=false, editable=true\)/);
+      return true;
+    },
+  );
+});
+
 test("prefix parser accepts dollar and bot-mention prefixes", () => {
   assert.deepEqual(parsePrefixMessage("$ignore list", "123"), {
     matched: true, command: "ignore", args: ["list"], mention: false,

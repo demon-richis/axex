@@ -183,10 +183,15 @@ async function setVerificationRolePositions(guild, roles) {
     await guild.roles.setPositions(positions, { reason: "Axex setup: place verification roles below bot" });
   } catch (error) {
     const rolePositions = target
-      .map((role, index) => `${role.name}: ${role.position} -> ${positions[index].position}`)
+      .map(
+        (role, index) =>
+          `${role.name} (${role.id}): ${role.position} -> ${positions[index].position} (managed=${role.managed}, editable=${role.editable})`,
+      )
       .join(", ");
+    const hasManageRoles = botMember.permissions?.has?.(PermissionFlagsBits.ManageRoles) || false;
+    const hasAdministrator = botMember.permissions?.has?.(PermissionFlagsBits.Administrator) || false;
     const diagnostic = new Error(
-      `Discord rejected role positioning. Axex highest role: ${botHighest.name} (${botHighest.position}); target roles: ${rolePositions}. ${error.message || "Missing permissions"}`,
+      `Discord rejected role positioning. Axex highest role: ${botHighest.name} (${botHighest.id}, position ${botHighest.position}, raw ${botHighest.rawPosition}); Manage Roles=${hasManageRoles}, Administrator=${hasAdministrator}; target roles: ${rolePositions}. ${error.message || "Missing permissions"}`,
     );
     diagnostic.code = error.code;
     throw diagnostic;
