@@ -47,6 +47,34 @@ function releaseSetupLock(guildId, token = null) {
   if (!current || !token || current.token === token) setupLocks.delete(guildId);
 }
 
+function findFieldPath(errors, prefix = "") {
+  if (!errors || typeof errors !== "object") return null;
+  if (Array.isArray(errors._errors) && errors._errors.length) {
+    const code = errors._errors[0]?.code;
+    return `${prefix}${code ? `[${code}]` : ""}` || null;
+  }
+  for (const [key, value] of Object.entries(errors)) {
+    if (key === "_errors") continue;
+    const path = /^\d+$/.test(key)
+      ? `${prefix}[${key}]`
+      : prefix
+        ? `${prefix}.${key}`
+        : key;
+    const found = findFieldPath(value, path);
+    if (found) return found;
+  }
+  return null;
+}
+
+function getFieldPath(error) {
+  const validationErrors = error?.rawError?.errors || error?.errors;
+  if (validationErrors) {
+    const fieldPath = findFieldPath(validationErrors);
+    if (fieldPath) return fieldPath;
+  }
+  return error?.message?.match(/\n([A-Za-z_][\w.[\]-]*(?:\[[A-Z_]+\])?):/)?.[1] || "unknown";
+}
+
 async function runSetup(
   interaction,
   strategy,
@@ -166,7 +194,14 @@ async function executeDeferred(interaction) {
       setupLocks.set(interaction.guild.id, { userId: interaction.user.id, token: refreshToken });
       error.refreshToken = refreshToken;
     }
-    await interaction.editReply({ embeds: [embeds.setup.preflightFailure(error)] });
+    try {
+      await interaction.editReply(embeds.setup.preflightFailure(error));
+    } catch (sendError) {
+      console.error("[Setup] Preflight message failed:", {
+        code: sendError?.code || "unknown",
+        fieldPath: getFieldPath(sendError),
+      });
+    }
     return;
   }
 
