@@ -71,6 +71,44 @@ test("role positioning uses the refreshed bot role position after creating roles
   );
 });
 
+test("role positioning uses raw Discord hierarchy positions when cached positions diverge", async () => {
+  const roleCache = new Collection([
+    ["verified", { id: "verified", position: 3, rawPosition: 3 }],
+    ["unverified", { id: "unverified", position: 2, rawPosition: 2 }],
+    ["quarantined", { id: "quarantined", position: 1, rawPosition: 1 }],
+    ["bot", { id: "bot", name: "Axex", position: 17, rawPosition: 14 }],
+  ]);
+  const botHighest = roleCache.get("bot");
+  let positions;
+  const guild = {
+    roles: {
+      cache: roleCache,
+      async fetch() {},
+      async setPositions(nextPositions) {
+        positions = nextPositions;
+        for (const { role, position } of nextPositions)
+          roleCache.get(role).rawPosition = position;
+      },
+    },
+    members: {
+      async fetchMe() {
+        return { roles: { highest: botHighest } };
+      },
+    },
+  };
+
+  await setVerificationRolePositions(guild, {
+    verified: roleCache.get("verified"),
+    unverified: roleCache.get("unverified"),
+    quarantined: roleCache.get("quarantined"),
+  });
+
+  assert.deepEqual(
+    positions.map(({ role, position }) => [role, position]),
+    [["quarantined", 13], ["unverified", 12], ["verified", 11]],
+  );
+});
+
 test("role positioning skips the API call when roles are already in the requested positions", async () => {
   const roleCache = new Collection([
     ["verified", { id: "verified", position: 1 }],

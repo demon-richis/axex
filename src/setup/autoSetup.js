@@ -153,6 +153,10 @@ function hierarchyStatus(guild, botMember, roles = []) {
   };
 }
 
+function hierarchyPosition(role) {
+  return Number.isFinite(role?.rawPosition) ? role.rawPosition : role?.position;
+}
+
 async function setVerificationRolePositions(guild, roles) {
   await guild.roles.fetch();
   const botMember = await guild.members.fetchMe();
@@ -162,11 +166,12 @@ async function setVerificationRolePositions(guild, roles) {
     .filter(Boolean)
     .map((role) => guild.roles.cache.get(role.id) || role);
   if (target.length !== 3) throw new Error("All verification roles are required for hierarchy placement");
-  const positions = target.map((role, index) => ({ role: role.id, position: botHighest.position - 1 - index }));
+  const botPosition = hierarchyPosition(botHighest);
+  const positions = target.map((role, index) => ({ role: role.id, position: botPosition - 1 - index }));
   const unmanageableRoles = target.filter((role) =>
     typeof role.comparePositionTo === "function"
       ? role.comparePositionTo(botHighest) >= 0
-      : role.position >= botHighest.position,
+      : hierarchyPosition(role) >= botPosition,
   );
   if (unmanageableRoles.length) {
     throw new Error(
@@ -174,7 +179,7 @@ async function setVerificationRolePositions(guild, roles) {
     );
   }
   const alreadyPositioned = target.every(
-    (role, index) => role.position === positions[index].position,
+    (role, index) => hierarchyPosition(role) === positions[index].position,
   );
   if (alreadyPositioned || positions.some(({ position }) => position < 1))
     return botMember;
@@ -200,7 +205,7 @@ async function setVerificationRolePositions(guild, roles) {
     const entry = positions.find((item) => item.role === role.id);
     if (entry) role.position = entry.position;
   });
-  const valid = target.every((role, index) => guild.roles.cache.get(role.id)?.position === botHighest.position - 1 - index);
+  const valid = target.every((role, index) => hierarchyPosition(guild.roles.cache.get(role.id)) === botPosition - 1 - index);
   if (!valid) throw new Error("Verification roles were not placed contiguously below Axex");
   return botMember;
 }
