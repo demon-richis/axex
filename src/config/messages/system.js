@@ -20,7 +20,7 @@ module.exports = {
   axexNotConfigured: () =>
     `${E.pending} __**Axex Not Configured**__\n` +
     `${E.invisible} ${E.warning} Axex isn't set up on this server yet.\n` +
-    `-# ${E.invisible} ${E.arrow} Run \`/vsetup\` before using this command.`,
+    `-# ${E.invisible} ${E.arrow} Run \`/setup\` before using this command.`,
   verificationServiceNotConfigured: () =>
     new EmbedBuilder()
       .setColor(0xef4444)
@@ -53,7 +53,7 @@ module.exports = {
     `-# ${E.invisible} ${E.arrow} Run it in a server channel.`,
   manageServerRequired: (action = "manage quarantine cases") =>
     `${E.protected} __**Permission Required**__\n` +
-    `${E.invisible} ${E.staff} You need **Manage Server** to ${action}.\n` +
+    `${E.invisible} ${E.staff} Only the server owner or an Axex administrator to ${action}.\n` +
     `-# ${E.invisible} ${E.reminder} Ask a server administrator for access.`,
   noActiveQuarantineCase: (userId) =>
     `${E.quarantine} __**No Active Case**__\n` +
@@ -73,7 +73,7 @@ module.exports = {
     `-# ${E.invisible} ${E.error} ${text(error?.message || error)}`,
   verificationLogPermission: () =>
     `${E.protected} __**Permission Required**__\n` +
-    `${E.invisible} ${E.logs} You need **Manage Server** to view verification timelines.\n` +
+    `${E.invisible} ${E.logs} Only the server owner or an Axex administrator to view verification timelines.\n` +
     `-# ${E.invisible} ${E.reminder} Ask a server administrator for access.`,
   invalidCaseId: () =>
     `${E.warning} __**Invalid Case ID**__\n` +

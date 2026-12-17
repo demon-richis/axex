@@ -117,7 +117,7 @@ async function start() {
   });
   client.on("channelUpdate", (_oldChannel, channel) => {
     if (shuttingDown) return;
-    trackOperation(channelSetupPrompt.promptChannel(channel, "updated"), "Channel update prompt");
+    trackOperation(channelSetupPrompt.promptChannel(channel, "updated", _oldChannel), "Channel update prompt");
   });
   stopBotVerificationMonitor = registerBotVerificationMonitors(client, () => shuttingDown, trackOperation);
   client.on("interactionCreate", (interaction) => {
