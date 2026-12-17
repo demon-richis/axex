@@ -12,6 +12,26 @@ function base(color, description) {
   return new EmbedBuilder().setColor(color).setDescription(description);
 }
 
+module.exports.alreadyRunning = () =>
+  base(0xffa500, `${E.warning} __**Setup Already Running**__\n${E.invisible} ${E.reminder} Another administrator is already configuring Axex on this server.\n-# ${E.invisible} ${E.arrow} Wait for that setup to finish.`);
+module.exports.preflightFailure = (error = {}) => {
+  if (error.code === "BOT_ROLE_NOT_TOP") return {
+    embeds: [base(0xff0000, `${E.protected} __**Axex Role Must Be at the Top**__\n${E.invisible} ${E.warning} Move Axex's highest role to the very top; only the server owner can be above it.\n${E.invisible} ${E.role} **Current position:** \`${error.botPosition ?? "?"}\`\n${E.invisible} ${E.role} **Top position:** \`${error.topPosition ?? "?"}\``)],
+    components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`axex_setup_refresh_${error.refreshToken || "pending"}`).setLabel("Refresh").setStyle(ButtonStyle.Primary))],
+    flags: MessageFlags.Ephemeral,
+  };
+  return base(0xff0000, `${E.protected} __**Setup Preflight Failed**__\n${E.invisible} ${E.warning} ${error.failed?.[0] || error.message || "Axex could not verify its required permissions."}\n-# ${E.invisible} ${E.reminder} No roles or channels were changed.`);
+};
+module.exports.prefixHelp = () => base(0x5865f2, `${E.help} __**Axex Commands**__\n${E.invisible} ${E.arrow} Prefix: \`$\`\n${E.invisible} ${E.creation} Setup: \`/setup\``);
+module.exports.prefixUsage = () => base(0xffa500, `${E.help} __**Prefix Usage**__\n${E.invisible} ${E.arrow} \`$ignore add #channel\`\n${E.invisible} ${E.arrow} \`$ignore remove #channel\`\n${E.invisible} ${E.arrow} \`$ignore list\`\n${E.invisible} ${E.arrow} \`$repair\``);
+module.exports.ignoreList = (rows = []) => base(0x5865f2, `${E.protected} __**Ignored Channels**__\n${rows.length ? rows.map((row) => `${E.invisible} ${E.channel} <#${row.channel_id}>`).join("\n") : `${E.invisible} ${E.success} No ignored channels.`}`);
+module.exports.ignoreResult = (action, channel, changed) => base(changed ? 0x00ff88 : 0xffa500, `${changed ? E.success : E.warning} __**Ignore List**__\n${E.invisible} ${changed ? E.success : E.warning} ${changed ? `${action === "add" ? "Ignored" : "Removed from ignore list"} <#${channel.id}>.` : `No change was made for <#${channel.id}>.`}`);
+module.exports.repairResult = (result = {}) => base(0x00ff88, `${E.success} __**Axex Repair Complete**__\n${E.invisible} ${E.creation} ${result.completed?.slice(0, 6).join("\n${E.invisible} ${E.creation} ") || "No changes were needed."}`);
+module.exports.notConfigured = () => base(0xffa500, `${E.warning} __**Axex Is Not Configured**__\n${E.invisible} ${E.arrow} Run \`/setup\` first.`);
+module.exports.channelPromptResult = (channel, action) => base(0x00ff88, `${E.success} __**Channel Updated**__\n${E.invisible} ${E.channel} <#${channel.id}> was ${action === "ignore" ? "added to the ignore list" : "restricted for Unverified and Quarantined members"}.`);
+module.exports.channelPromptError = (error) => base(0xff0000, `${E.failed} __**Channel Update Failed**__\n${E.invisible} ${E.warning} ${error?.message || "Axex could not update this channel."}`);
+module.exports.channelPromptExpired = () => base(0x888888, `${E.timeout} __**Channel Prompt Expired**__\n${E.invisible} ${E.reminder} This prompt is older than 24 hours.\n${E.invisible} ${E.arrow} Admins can still use \`$ignore add\` or \`$repair\`.`);
+
 module.exports.alreadySetup = () =>
   base(
     0xffa500,
@@ -101,8 +121,8 @@ module.exports.confirmDeleteResources = (token) => ({
     base(
       0xff0000,
       `${E.warning} __**Confirm Delete & Recreate**__\n` +
-        `${E.invisible} ${E.ban} This **permanently deletes** the matching AxeX roles and channels listed above.\n` +
-        `${E.invisible} ${E.reminder} They will be removed and replaced with fresh ones.\n` +
+        `${E.invisible} ${E.ban} This **permanently deletes** only resources matched by saved Axex IDs.\n` +
+        `${E.invisible} ${E.reminder} Resources found by name are never deleted; delete those manually if needed.\n` +
         `-# ${E.invisible} ${E.warning} Press **Confirm Delete & Recreate** only if you are sure.`,
     ),
   ],
@@ -197,7 +217,7 @@ module.exports.cancelled = () =>
     0x888888,
     `${E.failed} __**Setup Cancelled**__\n` +
       `${E.invisible} ${E.success} No roles or channels were changed.\n` +
-      `-# ${E.invisible} ${E.arrow} Run \`/vsetup\` to start again.`,
+      `-# ${E.invisible} ${E.arrow} Run \`/setup\` to start again.`,
   );
 
 module.exports.confirmationExpired = () =>
@@ -205,7 +225,7 @@ module.exports.confirmationExpired = () =>
     0x888888,
     `${E.timeout} __**Setup Session Ended**__\n` +
       `${E.invisible} ${E.reminder} This setup session is no longer active.\n` +
-      `-# ${E.invisible} ${E.arrow} Run \`/vsetup\` again.`,
+      `-# ${E.invisible} ${E.arrow} Run \`/setup\` again.`,
   );
 
 module.exports.notSetupOwner = () =>
@@ -220,7 +240,7 @@ module.exports.permissionDenied = () =>
   base(
     0xff0000,
     `${E.protected} __**Permission Required**__\n` +
-      `${E.invisible} ${E.staff} You need **Manage Server** to run \`/vsetup\`.\n` +
+      `${E.invisible} ${E.staff} Only the server owner or an Axex administrator to run \`/setup\`.\n` +
       `-# ${E.invisible} ${E.reminder} Ask an admin for access.`,
   );
 
@@ -263,15 +283,17 @@ module.exports.existingResources = (resources) => {
   }
   const roles = expectedRoles
     .map(
-      (name) =>
-        `${E.invisible} ${E.invisible} ${foundRoles.has(name) ? E.success : E.creation} **${name}** — ${foundRoles.has(name) ? "already exists" : "will be created"}`,
+      (name) => {
+        const role = resources.roles.find((item) => item.name === name);
+        return `${E.invisible} ${E.invisible} ${role ? E.success : E.creation} **${name}** — ${role ? (role.foundByName ? "found by name, will be reused" : "already exists") : "will be created"}`;
+      },
     )
     .join("\n");
   const channels = expectedChannels
     .map((name) => {
       const channel = resources.channels.find((item) => item.name === name);
       return channel
-        ? `${E.invisible} ${E.invisible} ${E.success} <#${channel.id}> — already exists`
+        ? `${E.invisible} ${E.invisible} ${E.success} <#${channel.id}> — ${channel.foundByName ? "found by name, will be reused" : "already exists"}`
         : `${E.invisible} ${E.invisible} ${E.creation} **#${name}** — will be created`;
     })
     .join("\n");
@@ -377,6 +399,8 @@ module.exports.success = ({
   logChannelId,
   portalRegistrationStatus,
   panelStatus,
+  channelsSkipped = [],
+  warnings = [],
 }) => {
   const roleMentions = [
     verifiedRoleId && `<@&${verifiedRoleId}>`,
@@ -399,20 +423,24 @@ module.exports.success = ({
     [
       `${E.success} __**AxeX Setup Complete**__`,
       `${E.invisible} ${E.server} **Server:** \`${settings.guildName || "Unknown"}\``,
-      `${E.invisible} ${E.role} **Roles:** ${roleMentions.join(" · ") || rolesCreated.join(", ") || "None"}`,
-      `${E.invisible} ${E.channel} **Channels:** ${channelMentions.join(" · ") || channelsCreated.join(", ") || "None"}`,
-      resourceActions.length
-        ? `${E.invisible} ${E.creation} **Created:** \`${createdCount}\` · **Reused:** \`${reusedCount}\``
-        : null,
+      `${E.invisible} ${E.role} **Roles:** ${roleMentions.join(" ") || rolesCreated.join(" ") || "None"}`,
+      `${E.invisible} ${E.channel} **Channels:** ${channelMentions.join(" ") || channelsCreated.join(" ") || "None"}`,
+      `${E.invisible} ${E.creation} **Created:** \`${createdCount}\``,
+      `${E.invisible} ${E.creation} **Reused:** \`${reusedCount}\``,
       panelStatus
         ? `${E.invisible} ${E.captcha} **Panel:** ${panelStatus === "created" ? "created" : "existing panel reused"}`
         : null,
       portalRegistrationStatus
         ? `${E.invisible} ${portalRegistrationStatus === "registered" ? E.success : E.warning} **Portal:** ${portalRegistrationStatus === "registered" ? "registered" : "not confirmed"}`
         : null,
-      `${E.invisible} ${E.protected} **Rules:** \`${channelsUpdated}\` restricted channels · Min age \`${settings.minAge ?? 7}d\``,
+      `${E.invisible} ${E.protected} **Rules:** \`${channelsUpdated}\` restricted channels`,
+      `${E.invisible} ${E.protected} **Min age:** \`${settings.minAge ?? 7}d\``,
       `${E.invisible} ${E.timeout} **Member timeout:** \`${(settings.memberTimeoutMinutes ?? 0) > 0 ? `${settings.memberTimeoutMinutes}m / reminder ${settings.timeoutReminderMinutes ?? 30}m` : "disabled"}\``,
-      `${E.invisible} ${E.antiRaid} **Raid:** \`${settings.raidThreshold ?? 10}/30s\` · ${E.honeypot} **Honeypot:** ${settings.honeypot === false ? "Off" : "On"} · ${E.vpn} **VPN:** ${settings.vpnCheck === false ? "Off" : "On"}`,
+      `${E.invisible} ${E.antiRaid} **Raid:** \`${settings.raidThreshold ?? 10}/${settings.raidAge ?? 30}s\``,
+      `${E.invisible} ${E.honeypot} **Honeypot:** ${settings.honeypot === false ? "Off" : "On"}`,
+      `${E.invisible} ${E.vpn} **VPN:** ${settings.vpnCheck === false ? "Off" : "On"}`,
+      channelsSkipped.length ? `${E.invisible} ${E.warning} **Skipped channels:** ${channelsSkipped.slice(0, 10).map((item) => `#${item.name} (${item.reason})`).join(", ")}${channelsSkipped.length > 10 ? ` +${channelsSkipped.length - 10} more` : ""}` : null,
+      warnings.length ? `${E.invisible} ${E.warning} **Warnings:** ${warnings.slice(0, 3).join("; ")}` : null,
       hierarchyOk
         ? `-# ${E.invisible} ${E.success} Setup completed successfully`
         : `-# ${E.invisible} ${E.warning} Move the AxeX role to the top of the hierarchy`,

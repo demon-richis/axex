@@ -1,5 +1,5 @@
 const { MessageFlags } = require("discord.js");
-const vsetup = require("../commands/vsetup");
+const setup = require("../commands/setup");
 const eventmode = require("../commands/eventmode");
 const quarantine = require("../commands/quarantine");
 const verificationLog = require("../commands/verificationLog");
@@ -9,7 +9,7 @@ const botVerification = require("../commands/botVerification");
 const embeds = require("../config/messages");
 
 const commands = {
-  vsetup,
+  setup,
   eventmode,
   quarantine,
   axex,

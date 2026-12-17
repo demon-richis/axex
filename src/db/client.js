@@ -536,6 +536,43 @@ async function setGuildState(guildId, updates) {
   }
 }
 
+async function addIgnoredChannel(guildId, channelId, addedBy) {
+  const rows = await getSql()`
+    INSERT INTO guild_ignored_channels (guild_id, channel_id, added_by)
+    VALUES (${guildId}, ${channelId}, ${addedBy})
+    ON CONFLICT (guild_id, channel_id) DO NOTHING
+    RETURNING channel_id
+  `;
+  return Boolean(rows[0]);
+}
+
+async function removeIgnoredChannel(guildId, channelId) {
+  const rows = await getSql()`
+    DELETE FROM guild_ignored_channels
+    WHERE guild_id = ${guildId} AND channel_id = ${channelId}
+    RETURNING channel_id
+  `;
+  return Boolean(rows[0]);
+}
+
+async function listIgnoredChannels(guildId) {
+  return getSql()`
+    SELECT guild_id, channel_id, added_by, created_at
+    FROM guild_ignored_channels
+    WHERE guild_id = ${guildId}
+    ORDER BY created_at ASC, channel_id ASC
+  `;
+}
+
+async function isIgnoredChannel(guildId, channelId) {
+  const rows = await getSql()`
+    SELECT 1 FROM guild_ignored_channels
+    WHERE guild_id = ${guildId} AND channel_id = ${channelId}
+    LIMIT 1
+  `;
+  return Boolean(rows[0]);
+}
+
 module.exports = {
   getSql,
   initDB,
@@ -570,5 +607,9 @@ module.exports = {
   resolveQuarantineCase,
   getGuildState,
   setGuildState,
+  addIgnoredChannel,
+  removeIgnoredChannel,
+  listIgnoredChannels,
+  isIgnoredChannel,
   botVerificationStore,
 };

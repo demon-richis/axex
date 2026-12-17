@@ -101,6 +101,12 @@ function makeChannel(name, type = ChannelType.GuildText) {
         preservedOverwrites.clear();
       },
     },
+    permissionsFor() {
+      return new PermissionsBitField([
+        PermissionFlagsBits.ViewChannel,
+        PermissionFlagsBits.ManageRoles,
+      ]);
+    },
     messages: {
       async fetch(messageId) {
         if (messageId === dbState.panelMessageId) return { id: messageId };
@@ -139,6 +145,13 @@ function makeGuild({
   const roleManager = {
     cache: rolesCache,
     everyone,
+    async setPositions(positions) {
+      for (const item of positions) {
+        const role = rolesCache.get(item.role);
+        if (role) role.position = item.position;
+      }
+      return positions;
+    },
     async create(options) {
       if (options.name === failRole)
         throw new Error("mock role operation failure");
@@ -184,8 +197,12 @@ function makeGuild({
           PermissionFlagsBits.ManageChannels,
           PermissionFlagsBits.ViewChannel,
           PermissionFlagsBits.SendMessages,
+          PermissionFlagsBits.EmbedLinks,
+          PermissionFlagsBits.ReadMessageHistory,
+          PermissionFlagsBits.UseExternalEmojis,
+          PermissionFlagsBits.ManageThreads,
         ]),
-        roles: { highest },
+        roles: { highest, botRole },
       },
       async fetchMe() {
         return this.me;
@@ -417,9 +434,9 @@ test("repeated setup reuses all roles, channels, and the existing panel without 
 
 test("cancel performs no role persistence, resource creation, or deletion", async () => {
   resetDb();
-  const vsetupPath = require.resolve("../src/commands/vsetup");
+  const vsetupPath = require.resolve("../src/commands/setup");
   delete require.cache[vsetupPath];
-  const vsetup = require("../src/commands/vsetup");
+  const vsetup = require("../src/commands/setup");
   const token = vsetup.beginPendingSetup("guild-1", "admin-1", "strategy", [
     "member-role",
   ]);
@@ -438,7 +455,7 @@ test("cancel performs no role persistence, resource creation, or deletion", asyn
 });
 
 test("vsetup rejects a reminder that is not earlier than the member timeout", async () => {
-  const vsetup = require("../src/commands/vsetup");
+  const vsetup = require("../src/commands/setup");
   let replyPayload = null;
   const options = {
     "member-timeout-minutes": 20,
@@ -473,9 +490,9 @@ test("Create Resources confirms the non-destructive create-missing strategy", as
     receivedStrategy = options.strategy;
     throw new SetupError([], ["Mock stop after strategy selection"]);
   };
-  const vsetupPath = require.resolve("../src/commands/vsetup");
+  const vsetupPath = require.resolve("../src/commands/setup");
   delete require.cache[vsetupPath];
-  const vsetup = require("../src/commands/vsetup");
+  const vsetup = require("../src/commands/setup");
   const token = vsetup.beginPendingSetup("guild-1", "admin-1", "strategy", []);
   const interaction = {
     customId: `axex_setup_create_${token}`,
@@ -493,9 +510,9 @@ test("Create Resources confirms the non-destructive create-missing strategy", as
 
 test("delete requires a second explicit confirmation and cancellation at that stage performs no setup", async () => {
   resetDb();
-  const vsetupPath = require.resolve("../src/commands/vsetup");
+  const vsetupPath = require.resolve("../src/commands/setup");
   delete require.cache[vsetupPath];
-  const vsetup = require("../src/commands/vsetup");
+  const vsetup = require("../src/commands/setup");
   const token = vsetup.beginPendingSetup("guild-1", "admin-1", "strategy", []);
   let setupCalls = 0;
   let lastUpdate;
@@ -538,9 +555,9 @@ test("delete/recreate is invoked only after the explicit confirmation button", a
       ["Mock stop before side effects"],
     );
   };
-  const vsetupPath = require.resolve("../src/commands/vsetup");
+  const vsetupPath = require.resolve("../src/commands/setup");
   delete require.cache[vsetupPath];
-  const vsetup = require("../src/commands/vsetup");
+  const vsetup = require("../src/commands/setup");
   const token = vsetup.beginPendingSetup("guild-1", "admin-1", "strategy", []);
   let lastUpdate;
   const interaction = {
@@ -570,9 +587,9 @@ test("delete/recreate is invoked only after the explicit confirmation button", a
 });
 
 test("wrong setup owner cannot proceed with the session", async () => {
-  const vsetupPath = require.resolve("../src/commands/vsetup");
+  const vsetupPath = require.resolve("../src/commands/setup");
   delete require.cache[vsetupPath];
-  const vsetup = require("../src/commands/vsetup");
+  const vsetup = require("../src/commands/setup");
   const token = vsetup.beginPendingSetup("guild-1", "admin-1", "strategy", []);
   let replies = 0;
   const interaction = {
@@ -588,9 +605,9 @@ test("wrong setup owner cannot proceed with the session", async () => {
 });
 
 test("expired setup session is rejected without running setup", async () => {
-  const vsetupPath = require.resolve("../src/commands/vsetup");
+  const vsetupPath = require.resolve("../src/commands/setup");
   delete require.cache[vsetupPath];
-  const vsetup = require("../src/commands/vsetup");
+  const vsetup = require("../src/commands/setup");
   const originalNow = Date.now;
   let now = originalNow();
   Date.now = () => now;

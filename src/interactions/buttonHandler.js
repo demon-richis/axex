@@ -1,12 +1,15 @@
 const { MessageFlags } = require("discord.js");
 const { getGuildConfig, caseStore, logVerificationEvent } = require("../db/client");
 const { handleVerifyStart } = require("../verification/verifySystem");
-const { handleSetupButton, handleRoleSelect } = require("../commands/vsetup");
+const { handleSetupButton, handleRoleSelect } = require("../commands/setup");
 const embeds = require("../config/messages");
 const logSelectHandler = require("./logSelectHandler");
 const { botVerificationStore } = require("../db/client");
 const { isAxexAdmin } = require("../utils/axexAdmin");
 const { sendLiveUpdate } = require("../utils/liveUpdate");
+const { addIgnoredChannel } = require("../db/client");
+const { applyAxexRestrictions } = require("../setup/restrictions");
+const { markEditing, isPromptExpired } = require("../events/channelSetupPrompt");
 
 async function execute(interaction) {
   if (interaction.isStringSelectMenu() && /^vlog:[1-9][0-9]{7}$/.test(interaction.customId)) {
@@ -146,6 +149,38 @@ async function execute(interaction) {
       console.error("[Bot Verification] Admin action failed:", error instanceof Error ? error.message : "unknown error");
       if (interaction.deferred || interaction.replied) await interaction.editReply("This bot-verification action could not be completed.").catch(() => {});
       else await interaction.reply({ content: "This bot-verification action could not be completed.", flags: MessageFlags.Ephemeral }).catch(() => {});
+    }
+    return;
+  }
+
+  const channelPrompt = /^axex_chan_(setup|ignore)_(\d+)$/.exec(interaction.customId || "");
+  if (interaction.isButton() && channelPrompt) {
+    const allowed = interaction.guild && await isAxexAdmin(interaction.guild.id, interaction.user.id, interaction.guild.ownerId);
+    if (!allowed) {
+      await interaction.reply({ embeds: [embeds.setup.permissionDenied()], flags: MessageFlags.Ephemeral });
+      return;
+    }
+    if (isPromptExpired(interaction.message?.createdTimestamp || Date.now())) {
+      await interaction.update({ embeds: [embeds.setup.channelPromptExpired()], components: [] });
+      return;
+    }
+    const channel = interaction.guild.channels.cache.get(channelPrompt[2]);
+    const config = await getGuildConfig(interaction.guild.id);
+    try {
+      if (!channel || !config?.setup_done) throw new Error("The channel or Axex configuration is unavailable");
+      if (channelPrompt[1] === "ignore") {
+        await addIgnoredChannel(interaction.guild.id, channel.id, interaction.user.id);
+      } else {
+        markEditing(channel.id);
+        await applyAxexRestrictions(channel, {
+          unverifiedRoleId: config.unverified_role_id,
+          quarantinedRoleId: config.quarantined_role_id,
+          reason: "Axex channel prompt setup",
+        });
+      }
+      await interaction.update({ embeds: [embeds.setup.channelPromptResult(channel, channelPrompt[1])], components: [] });
+    } catch (error) {
+      await interaction.update({ embeds: [embeds.setup.channelPromptError(error)], components: [] });
     }
     return;
   }
