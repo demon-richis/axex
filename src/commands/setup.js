@@ -123,7 +123,7 @@ async function execute(interaction) {
   try {
     await executeDeferred(interaction);
   } catch (error) {
-    console.error("[VSetup] Request failed:", error?.code || error?.name || "unknown");
+    console.error("[Setup] Request failed:", error?.code || error?.name || "unknown");
     await interaction.editReply({ embeds: [embeds.setup.permissionDenied()] }).catch(() => {});
   }
 }

@@ -1,7 +1,7 @@
 const { MessageFlags } = require("discord.js");
 const { getGuildConfig, caseStore, logVerificationEvent } = require("../db/client");
 const { handleVerifyStart } = require("../verification/verifySystem");
-const { handleSetupButton, handleRoleSelect } = require("../commands/vsetup");
+const { handleSetupButton, handleRoleSelect } = require("../commands/setup");
 const embeds = require("../config/messages");
 const logSelectHandler = require("./logSelectHandler");
 const { botVerificationStore } = require("../db/client");

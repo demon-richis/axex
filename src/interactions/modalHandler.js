@@ -1,6 +1,6 @@
 const { MessageFlags } = require("discord.js");
 const embeds = require("../config/messages");
-const { beginPendingSetup, inspectResources } = require("../commands/vsetup");
+const { beginPendingSetup, inspectResources } = require("../commands/setup");
 const { isAxexAdmin } = require("../utils/axexAdmin");
 
 function parseRoleIds(value) {
