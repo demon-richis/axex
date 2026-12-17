@@ -137,20 +137,60 @@ async function getBotMember(guild) {
 function hierarchyStatus(guild, botMember, roles = []) {
   const botHighest = botMember?.roles.highest;
   const topRole = guild.roles.cache.sort((a, b) => b.position - a.position).first();
-  const expected = roles.length
-    ? roles.every((role, index) => role.position === botHighest.position - 1 - index)
-    : true;
-  return { hierarchyOk: Boolean(botHighest && botHighest.id === topRole?.id && expected), botHighest };
+  const rolesCorrectlyPositioned = Boolean(
+    botHighest &&
+      roles.every(
+        (role, index) =>
+          (typeof role.comparePositionTo === "function"
+            ? role.comparePositionTo(botHighest) < 0
+            : role.position < botHighest.position) &&
+          role.position === botHighest.position - 1 - index,
+      ),
+  );
+  return {
+    hierarchyOk: Boolean(botHighest && botHighest.id === topRole?.id && rolesCorrectlyPositioned),
+    botHighest,
+  };
 }
 
 async function setVerificationRolePositions(guild, roles) {
   await guild.roles.fetch();
   const botMember = await guild.members.fetchMe();
   const botHighest = botMember.roles.highest;
-  const target = [roles.quarantined, roles.unverified, roles.verified].filter(Boolean);
+  if (!botHighest) throw new Error("Axex has no highest role to position verification roles below");
+  const target = [roles.quarantined, roles.unverified, roles.verified]
+    .filter(Boolean)
+    .map((role) => guild.roles.cache.get(role.id) || role);
   if (target.length !== 3) throw new Error("All verification roles are required for hierarchy placement");
   const positions = target.map((role, index) => ({ role: role.id, position: botHighest.position - 1 - index }));
-  await guild.roles.setPositions(positions, { reason: "Axex setup: place verification roles below bot" });
+  const unmanageableRoles = target.filter((role) =>
+    typeof role.comparePositionTo === "function"
+      ? role.comparePositionTo(botHighest) >= 0
+      : role.position >= botHighest.position,
+  );
+  if (unmanageableRoles.length) {
+    throw new Error(
+      `Axex's highest role (${botHighest.name}, position ${botHighest.position}) must be above ${unmanageableRoles.map((role) => `${role.name} (position ${role.position})`).join(", ")}.`,
+    );
+  }
+  const alreadyPositioned = target.every(
+    (role, index) => role.position === positions[index].position,
+  );
+  if (alreadyPositioned || positions.some(({ position }) => position < 1))
+    return botMember;
+
+  try {
+    await guild.roles.setPositions(positions, { reason: "Axex setup: place verification roles below bot" });
+  } catch (error) {
+    const rolePositions = target
+      .map((role, index) => `${role.name}: ${role.position} -> ${positions[index].position}`)
+      .join(", ");
+    const diagnostic = new Error(
+      `Discord rejected role positioning. Axex highest role: ${botHighest.name} (${botHighest.position}); target roles: ${rolePositions}. ${error.message || "Missing permissions"}`,
+    );
+    diagnostic.code = error.code;
+    throw diagnostic;
+  }
   guild.roles.cache.forEach((role) => {
     const entry = positions.find((item) => item.role === role.id);
     if (entry) role.position = entry.position;

@@ -44,7 +44,7 @@ test("role positioning uses the refreshed bot role position after creating roles
     roles: {
       cache: roleCache,
       async fetch() {
-        botHighest.position = 4;
+        botHighest.position = 5;
       },
       async setPositions(nextPositions) {
         positions = nextPositions;
@@ -67,8 +67,77 @@ test("role positioning uses the refreshed bot role position after creating roles
 
   assert.deepEqual(
     positions.map(({ role, position }) => [role, position]),
-    [["quarantined", 3], ["unverified", 2], ["verified", 1]],
+    [["quarantined", 4], ["unverified", 3], ["verified", 2]],
   );
+});
+
+test("role positioning skips the API call when roles are already in the requested positions", async () => {
+  const roleCache = new Collection([
+    ["verified", { id: "verified", position: 1 }],
+    ["unverified", { id: "unverified", position: 2 }],
+    ["quarantined", { id: "quarantined", position: 3 }],
+    ["bot", { id: "bot", position: 4 }],
+  ]);
+  const botHighest = roleCache.get("bot");
+  let positionUpdates = 0;
+  const guild = {
+    roles: {
+      cache: roleCache,
+      async fetch() {},
+      async setPositions() {
+        positionUpdates += 1;
+      },
+    },
+    members: {
+      async fetchMe() {
+        return { roles: { highest: botHighest } };
+      },
+    },
+  };
+
+  await setVerificationRolePositions(guild, {
+    verified: roleCache.get("verified"),
+    unverified: roleCache.get("unverified"),
+    quarantined: roleCache.get("quarantined"),
+  });
+
+  assert.equal(positionUpdates, 0);
+});
+
+test("role positioning explains when setup roles are above Axex", async () => {
+  const roleCache = new Collection([
+    ["verified", { id: "verified", name: "Verified", position: 5 }],
+    ["unverified", { id: "unverified", name: "Unverified", position: 6 }],
+    ["quarantined", { id: "quarantined", name: "Quarantined", position: 7 }],
+    ["bot", { id: "bot", name: "Axex", position: 4 }],
+  ]);
+  const botHighest = roleCache.get("bot");
+  let positionUpdates = 0;
+  const guild = {
+    roles: {
+      cache: roleCache,
+      async fetch() {},
+      async setPositions() {
+        positionUpdates += 1;
+      },
+    },
+    members: {
+      async fetchMe() {
+        return { roles: { highest: botHighest } };
+      },
+    },
+  };
+
+  await assert.rejects(
+    () =>
+      setVerificationRolePositions(guild, {
+        verified: roleCache.get("verified"),
+        unverified: roleCache.get("unverified"),
+        quarantined: roleCache.get("quarantined"),
+      }),
+    /Axex's highest role \(Axex, position 4\) must be above Quarantined \(position 7\), Unverified \(position 6\), Verified \(position 5\)/,
+  );
+  assert.equal(positionUpdates, 0);
 });
 
 test("prefix parser accepts dollar and bot-mention prefixes", () => {
