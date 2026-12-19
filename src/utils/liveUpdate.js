@@ -185,6 +185,10 @@ function mergeSummary(existing, data, row) {
   if (data.vpnDetected !== undefined) summary.flags.vpn = Boolean(data.vpnDetected);
   if (data.ipFlagged !== undefined) summary.flags.ipFlagged = Boolean(data.ipFlagged);
   if (data.honeypot !== undefined) summary.flags.honeypot = Boolean(data.honeypot);
+  if (data.honeypotScore !== undefined && Number.isFinite(Number(data.honeypotScore))) summary.flags.honeypotScore = Math.max(0, Math.min(100, Number(data.honeypotScore)));
+  if (data.honeypotBand !== undefined && ["none", "flag", "act"].includes(data.honeypotBand)) summary.flags.honeypotBand = data.honeypotBand;
+  if (data.honeypotReasons !== undefined) summary.flags.honeypotReasons = Array.isArray(data.honeypotReasons) ? data.honeypotReasons.slice(0, 8) : [];
+  if (data.honeypotShadow !== undefined) summary.flags.honeypotShadow = Boolean(data.honeypotShadow);
   if (data.botDetected !== undefined) summary.flags.botDetected = Boolean(data.botDetected);
   if (data.networkSignals && Array.isArray(data.networkSignals)) {
     summary.flags.networkSignals = data.networkSignals

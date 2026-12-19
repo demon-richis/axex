@@ -90,7 +90,7 @@ const guild1 = makeGuild("guild-test");
 const guild2 = makeGuild("guild-other");
 guilds.set(guild1.id, guild1);
 guilds.set(guild2.id, guild2);
-for (const id of ["user-test", "user-other", "user-concurrent", "user-db-failure", "user-role-failure", "user-quarantine", "user-terminal-quarantine", "user-terminal-kick", "user-strong-reference", "user-passed-with-quarantine"]) {
+for (const id of ["user-test", "user-other", "user-concurrent", "user-db-failure", "user-role-failure", "user-quarantine", "user-terminal-quarantine", "user-terminal-kick", "user-shadow-kick", "user-strong-reference", "user-passed-with-quarantine"]) {
   guild1.addMember(id);
 }
 guild2.addMember("user-test");
@@ -379,6 +379,26 @@ test("a terminal honeypot result executes the portal-selected kick action", asyn
   assert.equal(result.status, 200);
   assert.equal(result.json.terminal, true);
   assert.equal(metrics.kick, before + 1);
+});
+
+test("honeypot v2 shadow evidence never executes the configured kick", async () => {
+  const before = metrics.kick;
+  const result = await post(body({
+    referenceId: "AX-ABCD1242",
+    userId: "user-shadow-kick",
+    passed: false,
+    botDetected: true,
+    honeypotTriggered: true,
+    honeypotAction: "kick",
+    honeypotScore: 101,
+    honeypotReasons: ["CLICKED_TRAP", 42, "FAST_CLICK"],
+    honeypotBand: "act",
+    honeypotShadow: true,
+    attempts: 1,
+    locked: true,
+  }));
+  assert.equal(result.status, 200);
+  assert.equal(metrics.kick, before);
 });
 
 test("unauthenticated traffic cannot consume the authenticated guild rate limit", async () => {

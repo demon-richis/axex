@@ -3,6 +3,7 @@ const DEFAULT_VERIFICATION_POLICY = Object.freeze({
   cooldownsSeconds: [180, 10_800],
   vpnAction: "block",
   honeypotAction: "quarantine",
+  honeypotShadow: true,
   newAccountDays: 7,
   newAccountAction: "flag",
   networkFailMode: "closed",
@@ -28,6 +29,7 @@ const VERIFICATION_POLICY_COLUMNS = Object.freeze([
   "auto_verify_enabled",
   "vpn_action",
   "honeypot_action",
+  "honeypot_shadow",
   "new_account_days",
   "new_account_action",
   "raid_action",
@@ -75,6 +77,7 @@ function buildVerificationPolicy(config = {}) {
     : legacyCooldowns;
   const storedVpnAction = config.vpn_action ?? config.vpnAction;
   const storedHoneypotAction = config.honeypot_action ?? config.honeypotAction;
+  const storedHoneypotShadow = config.honeypot_shadow ?? config.honeypotShadow;
   const storedNewAccountDays = config.new_account_days ?? config.newAccountDays;
   const storedNewAccountAction = config.new_account_action_policy ?? config.newAccountActionPolicy ?? newAccountAction;
   const storedRaidAction = config.raid_action ?? config.raidAction;
@@ -126,6 +129,9 @@ function buildVerificationPolicy(config = {}) {
       : config.honeypot_enabled === false || config.honeypot === false
         ? "flag"
         : DEFAULT_VERIFICATION_POLICY.honeypotAction,
+    honeypotShadow: typeof storedHoneypotShadow === "boolean"
+      ? storedHoneypotShadow
+      : DEFAULT_VERIFICATION_POLICY.honeypotShadow,
     networkFailMode: networkFailMode === "open" || networkFailMode === "open_flag" ? "open_flag" : "closed",
     verifyTimeoutSeconds: boundedNumber(config.verify_timeout, DEFAULT_VERIFICATION_POLICY.verifyTimeoutSeconds, 15, 900),
     reviewEnabled: reviewEnabled === true,

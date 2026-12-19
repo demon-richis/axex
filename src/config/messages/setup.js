@@ -489,6 +489,7 @@ module.exports.settings = (config = {}) =>
     `${E.scan} __**AxeX Verification Settings**__\n` +
       `${E.invisible} ${E.success} **Attempts:** \`${config.max_attempts ?? 3}\` · **Cooldowns:** \`${config.cooldown_seconds ?? "180 / 10800"}\`\n` +
       `${E.invisible} ${E.network} **VPN action:** \`${config.vpn_check_enabled === false ? "allow" : "block"}\` · **Honeypot:** \`${config.honeypot_enabled === false ? "flag" : "quarantine"}\`\n` +
+      `${E.invisible} ${E.honeypot} **Honeypot shadow:** \`${config.honeypot_shadow === false ? "disabled" : "enabled"}\`\n` +
       `${E.invisible} ${E.user} **New account:** \`${config.min_account_age ?? 7} days / ${config.new_account_action === "block" ? "block" : config.new_account_action === "strict" ? "raise_level" : "flag"}\`\n` +
       `${E.invisible} ${E.timeout} **Verify timeout:** \`${config.verify_timeout ?? 60}s\` · **Review:** \`${config.review_enabled ? "enabled" : "disabled"}\`\n` +
       `${E.invisible} ${E.reminder} **Member timeout:** \`${(config.verification_timeout_minutes ?? 0) > 0 ? `${config.verification_timeout_minutes}m / reminder ${config.verification_reminder_minutes ?? 30}m` : "disabled"}\`\n` +

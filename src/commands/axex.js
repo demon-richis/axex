@@ -33,6 +33,7 @@ async function repair(interaction) {
       raidAge: current.raid_age ?? 30,
       raidTiming: current.raid_timing ?? 2500,
       honeypot: current.honeypot_enabled ?? true,
+      honeypotShadow: current.honeypot_shadow ?? true,
       vpnCheck: current.vpn_check_enabled ?? true,
       newAccountAction: current.new_account_action ?? "warn",
       suspiciousAction: current.suspicious_action ?? "flag",

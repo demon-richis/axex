@@ -15,6 +15,41 @@ let retryWorker;
 const webhookBuckets = new Map();
 const verificationBuckets = new Map();
 
+const HONEYPOT_REASON_LABELS = Object.freeze({
+  CLICKED_TRAP: "Clicked honeypot trap",
+  HONEYPOT_TRIGGERED: "Honeypot triggered",
+  FAST_CLICK: "Suspiciously fast click",
+  BOT_SIGNAL: "Automated-client signal",
+});
+
+function normalizeHoneypotEvidence(payload = {}) {
+  const has = (key) => Object.prototype.hasOwnProperty.call(payload, key);
+  const numericScore = typeof payload.honeypotScore === "number" ? payload.honeypotScore : Number(payload.honeypotScore);
+  return {
+    score: has("honeypotScore") && Number.isFinite(numericScore)
+      ? Math.max(0, Math.min(100, numericScore))
+      : undefined,
+    reasons: has("honeypotReasons") && Array.isArray(payload.honeypotReasons)
+      ? payload.honeypotReasons
+        .filter((item) => typeof item === "string")
+        .map((item) => item.trim().slice(0, 40))
+        .filter(Boolean)
+        .slice(0, 8)
+      : undefined,
+    band: ["none", "flag", "act"].includes(payload.honeypotBand) ? payload.honeypotBand : undefined,
+    shadow: typeof payload.honeypotShadow === "boolean" ? payload.honeypotShadow : undefined,
+  };
+}
+
+function readableHoneypotReason(code) {
+  const value = String(code || "").trim();
+  return HONEYPOT_REASON_LABELS[value] || value.replace(/[_-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase()).slice(0, 80);
+}
+
+function honeypotEvidenceLines(evidence) {
+  return (evidence?.reasons || []).map(readableHoneypotReason);
+}
+
 function roleRetryIntervalMs(env = process.env) {
   return Math.min(60_000, Math.max(10_000, Number(env.ROLE_RETRY_INTERVAL_MS) || 15_000));
 }
@@ -190,6 +225,7 @@ app.post("/webhook/verify-result", async (req, res) => {
     reviewTimeoutHours,
     level,
   } = payload;
+  const honeypotEvidence = normalizeHoneypotEvidence(payload);
   const normalizedGuildId = String(guildId || "").trim();
   const normalizedUserId = String(userId || "").trim();
   const normalizedReferenceId = String(referenceId || "").trim() || null;
@@ -317,6 +353,15 @@ app.post("/webhook/verify-result", async (req, res) => {
         : accountAgeDays(member);
 
     const config = await getGuildConfig(normalizedGuildId);
+    const hasHoneypotV2Field = [
+      "honeypotScore",
+      "honeypotReasons",
+      "honeypotBand",
+      "honeypotShadow",
+    ].some((key) => Object.prototype.hasOwnProperty.call(payload, key));
+    const honeypotShadow = hasHoneypotV2Field
+      ? honeypotEvidence.shadow ?? config?.honeypot_shadow ?? true
+      : false;
     const state = await getGuildState(normalizedGuildId);
     if (!config)
       return res.status(404).json({
@@ -485,6 +530,10 @@ app.post("/webhook/verify-result", async (req, res) => {
         honeypotAction: ["flag", "quarantine", "kick", "ban"].includes(honeypotAction)
           ? honeypotAction
           : "quarantine",
+        honeypotScore: honeypotEvidence.score,
+        honeypotBand: honeypotEvidence.band,
+        honeypotReasons: honeypotEvidence.reasons,
+        honeypotShadow,
         networkSignals,
         attempts: Number.isFinite(Number(attempts)) ? Number(attempts) : null,
         caseCode,
@@ -499,7 +548,12 @@ app.post("/webhook/verify-result", async (req, res) => {
         eventId: `VERIFY-${normalizedReferenceId}`,
       };
       if (terminal) {
-        const action = honeypotTriggered ? failureOptions.honeypotAction : "quarantine";
+        const configuredHoneypotAction = honeypotTriggered ? failureOptions.honeypotAction : "quarantine";
+        const action = honeypotTriggered && honeypotShadow ? "quarantine" : configuredHoneypotAction;
+        const shadowReason = honeypotTriggered && honeypotShadow
+          ? `would have acted: ${configuredHoneypotAction}`
+          : null;
+        const actionReason = shadowReason ? `${reason}; ${shadowReason}` : reason;
         if (action === "kick" || action === "ban") {
           try {
             if (typeof member[action] !== "function") throw new Error(`Member cannot ${action}`);
@@ -508,7 +562,7 @@ app.post("/webhook/verify-result", async (req, res) => {
               action: action.toUpperCase(),
               dbAction: action.toUpperCase(),
               color: 0xff0000,
-              reason,
+              reason: actionReason,
               accountAge,
               ipFlagged: Boolean(flagged),
               botDetected: Boolean(botDetected),
@@ -521,10 +575,10 @@ app.post("/webhook/verify-result", async (req, res) => {
             });
           } catch (error) {
             console.error(`[WebhookReceiver] Could not ${action} honeypot member:`, error.message);
-            await quarantineUser(member, config, reason, failureOptions);
+            await quarantineUser(member, config, actionReason, failureOptions);
           }
         } else {
-          await quarantineUser(member, config, reason, failureOptions);
+          await quarantineUser(member, config, actionReason, failureOptions);
         }
       } else {
         await sendLiveUpdate(member.guild, {
@@ -535,11 +589,17 @@ app.post("/webhook/verify-result", async (req, res) => {
           caseCode,
           accountAge,
           attempts: failureOptions.attempts,
-          reason,
+          reason: honeypotTriggered && honeypotShadow
+            ? `${reason}; would have acted: ${failureOptions.honeypotAction}`
+            : reason,
           ipFlagged: Boolean(flagged),
           vpnDetected: Boolean(vpnDetected),
           botDetected: Boolean(botDetected),
           honeypot: Boolean(honeypotTriggered),
+          honeypotScore: honeypotEvidence.score,
+          honeypotBand: honeypotEvidence.band,
+          honeypotReasons: honeypotEvidence.reasons,
+          honeypotShadow,
           networkSignals,
           eventId: `VERIFY-${normalizedReferenceId}`,
         });
@@ -672,6 +732,10 @@ app.post("/webhook/verify-result", async (req, res) => {
       vpnDetected: Boolean(vpnDetected),
       botDetected: Boolean(botDetected),
       honeypot: Boolean(honeypotTriggered),
+      honeypotScore: honeypotEvidence.score,
+      honeypotBand: honeypotEvidence.band,
+      honeypotReasons: honeypotEvidence.reasons,
+      honeypotShadow,
       networkSignals,
       eventId: `VERIFY-${normalizedReferenceId}`,
     });
@@ -795,4 +859,4 @@ async function stopWebhookReceiver() {
   retryWorker = null;
 }
 
-module.exports = { app, startWebhookReceiver, stopWebhookReceiver, processRoleUpdateRetries, applyRetryRoles, roleRetryIntervalMs };
+module.exports = { app, startWebhookReceiver, stopWebhookReceiver, processRoleUpdateRetries, applyRetryRoles, roleRetryIntervalMs, normalizeHoneypotEvidence, readableHoneypotReason, honeypotEvidenceLines };

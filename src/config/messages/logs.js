@@ -92,6 +92,7 @@ function verificationCase(state = {}) {
 
   const intelligence = state.intelligence || state.summary?.intelligence || null;
   const final = state.final || state.summary?.final || {};
+  const flags = state.flags || state.summary?.flags || {};
   const lines = [
     emoji + " __**" + STATUS_TITLES[status] + "**__",
     E.invisible + " " + E.user + " **User:** " +
@@ -117,6 +118,12 @@ function verificationCase(state = {}) {
   if ((status === "FAILED" || status === "QUARANTINED") && reason) {
     lines.push(E.invisible + " " + E.warning + " **Reason:** " + chip(reason, 90));
   }
+  if (flags.honeypotScore !== undefined) lines.push(line(E.honeypot, "Honeypot score", chip(`${safe(flags.honeypotScore, "N/A", 8)}/100`, 12)));
+  if (flags.honeypotBand) lines.push(line(E.honeypot, "Honeypot band", chip(flags.honeypotBand, 12)));
+  for (const honeypotReason of cleanHoneypotReasons(flags.honeypotReasons)) {
+    lines.push(line(E.warning, "Honeypot reason", chip(honeypotReason.replace(/[_-]+/g, " "), 80)));
+  }
+  if (flags.honeypotShadow) lines.push(line(E.reminder, "Shadow mode", chip("would have acted: configured action", 80)));
   const review = state?.review || state?.summary?.review;
   if (review?.actorId) {
     lines.push(
@@ -228,6 +235,10 @@ function yesNo(value, yes, no, unknown) {
   return chip(value === true ? yes : value === false ? no : unknown, 30);
 }
 
+function cleanHoneypotReasons(values) {
+  return (values || []).map((value) => safe(value, "", 80).trim()).filter(Boolean).slice(0, 8);
+}
+
 function cleanSignals(values) {
   return (values || [])
     .map((value) => safe(value, "", 80).trim())
@@ -279,6 +290,10 @@ function verificationSection(state = {}, section, events = []) {
     const age = summary.accountAge;
     lines.push(line(E.newAccount, "Account age", chip(age === undefined || age === null ? "N/A" : safe(age, "N/A", 8) + " days", 20)));
     lines.push(line(E.warning, "Reason", chip(safe(final.reason, "No reason recorded", 120), 120)));
+    if (flags.honeypotScore !== undefined) lines.push(line(E.honeypot, "Honeypot score", chip(`${safe(flags.honeypotScore, "N/A", 8)}/100`, 12)));
+    if (flags.honeypotBand) lines.push(line(E.honeypot, "Honeypot band", chip(flags.honeypotBand, 12)));
+    for (const reason of cleanHoneypotReasons(flags.honeypotReasons)) lines.push(line(E.warning, "Honeypot reason", chip(reason.replace(/[_-]+/g, " "), 80)));
+    if (flags.honeypotShadow) lines.push(line(E.reminder, "Shadow mode", chip("would have acted: configured action", 80)));
   } else if (section === "timeline") {
     const recent = events.slice(-12);
     if (!recent.length) lines.push(line(E.arrow, "Events", chip("None recorded", 30)));
@@ -292,6 +307,10 @@ function verificationSection(state = {}, section, events = []) {
     lines.push(line(E.vpn, "VPN / proxy", yesNo(flags.vpn, "Detected", "Not detected", "Not checked")));
     lines.push(line(E.suspicious, "Flagged network", yesNo(flags.ipFlagged, "Yes", "No", "Not checked")));
     lines.push(line(E.honeypot, "Honeypot", yesNo(flags.honeypot, "Triggered", "Not triggered", "Not recorded")));
+    if (flags.honeypotScore !== undefined) lines.push(line(E.honeypot, "Score", chip(`${safe(flags.honeypotScore, "N/A", 8)}/100`, 12)));
+    if (flags.honeypotBand) lines.push(line(E.honeypot, "Band", chip(flags.honeypotBand, 12)));
+    for (const reason of cleanHoneypotReasons(flags.honeypotReasons)) lines.push(line(E.warning, "Reason", chip(reason.replace(/[_-]+/g, " "), 80)));
+    if (flags.honeypotShadow) lines.push(line(E.reminder, "Shadow mode", chip("would have acted: configured action", 80)));
     lines.push(line(E.bot, "Bot signal", yesNo(flags.botDetected, "Detected", "Not detected", "Not recorded")));
     const signals = cleanSignals(flags.networkSignals);
     if (signals.length) lines.push(line(E.warning, "Signals", signals.map((value) => chip(value, 60)).join(" ")));
