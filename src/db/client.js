@@ -31,6 +31,125 @@ const caseStore = createCaseStore(getSql);
 const botVerificationStore = createBotVerificationStore(getSql);
 const roleUpdateRetryStore = createRoleUpdateRetryStore(getSql);
 
+const REQUIRED_TABLES = [
+  "guild_config",
+  "quarantine_log",
+  "verification_events",
+  "verification_callback_receipts",
+  "role_update_retries",
+  "quarantine_cases",
+  "guild_state",
+  "verification_cases",
+  "guild_ignored_channels",
+  "global_bots",
+  "guild_bot_whitelist",
+  "bot_verification_log",
+  "bot_db_audit",
+  "bot_monitor_state",
+  "axex_admins",
+];
+
+// PostgreSQL migrations can contain semicolons inside strings and dollar-quoted
+// PL/pgSQL blocks. Splitting only on top-level semicolons keeps Neon HTTP calls
+// to one statement without corrupting those migrations.
+function splitSqlStatements(sqlText) {
+  const statements = [];
+  let start = 0;
+  let quote = null;
+  let dollarTag = null;
+  let lineComment = false;
+  let blockComment = false;
+  for (let i = 0; i < sqlText.length; i += 1) {
+    const char = sqlText[i];
+    const next = sqlText[i + 1];
+    if (lineComment) {
+      if (char === "\n") lineComment = false;
+      continue;
+    }
+    if (blockComment) {
+      if (char === "*" && next === "/") {
+        blockComment = false;
+        i += 1;
+      }
+      continue;
+    }
+    if (quote) {
+      if (char === quote) {
+        if (sqlText[i + 1] === quote) i += 1;
+        else quote = null;
+      }
+      continue;
+    }
+    if (dollarTag) {
+      if (sqlText.startsWith(dollarTag, i)) {
+        i += dollarTag.length - 1;
+        dollarTag = null;
+      }
+      continue;
+    }
+    if (char === "-" && next === "-") {
+      lineComment = true;
+      i += 1;
+      continue;
+    }
+    if (char === "/" && next === "*") {
+      blockComment = true;
+      i += 1;
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      quote = char;
+      continue;
+    }
+    if (char === "$" ) {
+      const match = sqlText.slice(i).match(/^\$[A-Za-z_][A-Za-z0-9_]*\$|^\$\$/);
+      if (match) {
+        dollarTag = match[0];
+        i += dollarTag.length - 1;
+        continue;
+      }
+    }
+    if (char === ";") {
+      const statement = sqlText.slice(start, i).trim();
+      if (statement) statements.push(statement);
+      start = i + 1;
+    }
+  }
+  const tail = sqlText.slice(start).trim();
+  if (tail) statements.push(tail);
+  return statements;
+}
+
+async function applyMigrations(database) {
+  await database("CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW())");
+  const appliedRows = await database("SELECT version FROM schema_migrations ORDER BY version");
+  const applied = new Set(appliedRows.map((row) => row.version));
+  const migrationDir = path.join(__dirname, "migrations");
+  const files = fs.readdirSync(migrationDir)
+    .filter((file) => /^\d{8}_.+\.sql$/.test(file))
+    .sort();
+  for (const file of files) {
+    const version = file.replace(/\.sql$/, "");
+    if (applied.has(version)) continue;
+    const statements = splitSqlStatements(fs.readFileSync(path.join(migrationDir, file), "utf8"));
+    for (const statement of statements) await database(statement);
+    await database(`INSERT INTO schema_migrations (version) VALUES ('${version}')`);
+    console.log(`[Axex] Applied database migration ${version} (${file})`);
+  }
+}
+
+async function verifyDatabaseSchema(database = getSql()) {
+  const rows = await database(`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = ANY(ARRAY[${REQUIRED_TABLES.map((table) => `'${table}'`).join(", ")}])`);
+  const present = new Set(rows.map((row) => row.table_name));
+  const missing = REQUIRED_TABLES.filter((table) => !present.has(table));
+  if (missing.length) {
+    const error = new Error("BOT_DATABASE_SCHEMA_INCOMPLETE");
+    error.code = "BOT_DATABASE_SCHEMA_INCOMPLETE";
+    throw error;
+  }
+  return true;
+}
+
 async function claimVerificationCallback(data) {
   return verificationCallbackStore.claim(data);
 }
@@ -63,13 +182,10 @@ async function completeRoleUpdateRetriesForReference(referenceId) {
 async function initDB() {
   try {
     const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
-    // Execute statements separately: Neon HTTP queries do not depend on support
-    // for multi-statement SQL strings.
-    const statements = schema
-      .split(";")
-      .map((statement) => statement.trim())
-      .filter(Boolean);
-    for (const statement of statements) await getSql()(statement);
+    const database = getSql();
+    for (const statement of splitSqlStatements(schema)) await database(statement);
+    await applyMigrations(database);
+    await verifyDatabaseSchema(database);
     await checkVerificationPolicySchema();
     await checkAxexAdminsSchema();
     console.log("NeonDB connected and schema initialized");
@@ -612,4 +728,7 @@ module.exports = {
   listIgnoredChannels,
   isIgnoredChannel,
   botVerificationStore,
+  splitSqlStatements,
+  applyMigrations,
+  verifyDatabaseSchema,
 };
