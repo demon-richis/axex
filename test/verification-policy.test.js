@@ -28,6 +28,13 @@ test("missing legacy settings preserve current verification behavior", () => {
   assert.deepEqual(buildVerificationPolicy({}), DEFAULT_VERIFICATION_POLICY);
 });
 
+test("honeypot shadow defaults true and only accepts booleans", () => {
+  assert.equal(DEFAULT_VERIFICATION_POLICY.honeypotShadow, true);
+  assert.equal(buildVerificationPolicy({ honeypot_shadow: false }).honeypotShadow, false);
+  assert.equal(buildVerificationPolicy({ honeypotShadow: true }).honeypotShadow, true);
+  assert.equal(buildVerificationPolicy({ honeypot_shadow: "false" }).honeypotShadow, true);
+});
+
 test("missing X0.2 columns preserve policy defaults while legacy settings still apply", () => {
   assert.deepEqual(buildVerificationPolicy({
     min_account_age: 21,

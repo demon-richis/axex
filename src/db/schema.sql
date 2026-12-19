@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS guild_config (
   raid_age              INTEGER DEFAULT 30,
   raid_timing           INTEGER DEFAULT 2500,
   honeypot_enabled      BOOLEAN DEFAULT TRUE,
+  honeypot_shadow       BOOLEAN DEFAULT TRUE,
   vpn_check_enabled     BOOLEAN DEFAULT TRUE,
   new_account_action    TEXT DEFAULT 'warn',
   suspicious_action     TEXT DEFAULT 'flag',
@@ -49,6 +50,11 @@ ALTER TABLE guild_config
 
 ALTER TABLE guild_config
   ADD COLUMN IF NOT EXISTS honeypot_enabled BOOLEAN DEFAULT TRUE;
+
+ALTER TABLE guild_config
+  ADD COLUMN IF NOT EXISTS honeypot_shadow BOOLEAN DEFAULT TRUE;
+
+UPDATE guild_config SET honeypot_shadow = TRUE WHERE honeypot_shadow IS NULL;
 
 ALTER TABLE guild_config
   ADD COLUMN IF NOT EXISTS vpn_check_enabled BOOLEAN DEFAULT TRUE;

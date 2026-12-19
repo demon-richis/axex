@@ -213,3 +213,30 @@ test("a live edit after 24 hours keeps the case dropdown disabled", async () => 
   assert.equal(select.disabled, true);
   assert.equal(select.placeholder, "Expired · use /verification-log");
 });
+
+test("verification case summary retains honeypot score, band, reasons, and shadow text", async () => {
+  const { row, guild } = setupCase("62345678", "in_progress", {});
+  await sendLiveUpdate(guild, {
+    logType: "locked",
+    action: "VERIFICATION LOCKED",
+    caseCode: row.case_code,
+    referenceId: row.reference_id,
+    userId: row.user_id,
+    reason: "HONEYPOT_TRIGGERED; would have acted: kick",
+    honeypot: true,
+    honeypotScore: 88,
+    honeypotBand: "act",
+    honeypotReasons: ["CLICKED_TRAP", "FAST_CLICK"],
+    honeypotShadow: true,
+  });
+  const saved = rows.get(row.case_code);
+  const description = editPayloads.get(row.case_code).embeds[0].toJSON().description;
+  assert.equal(saved.summary.flags.honeypotScore, 88);
+  assert.equal(saved.summary.flags.honeypotBand, "act");
+  assert.deepEqual(saved.summary.flags.honeypotReasons, ["CLICKED_TRAP", "FAST_CLICK"]);
+  assert.equal(saved.summary.flags.honeypotShadow, true);
+  assert.match(description, /Honeypot score/);
+  assert.match(description, /Honeypot band/);
+  assert.match(description, /CLICKED TRAP/);
+  assert.match(description, /would have acted: configured action/);
+});

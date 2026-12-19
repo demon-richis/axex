@@ -69,6 +69,12 @@ const commands = [
         required: false,
       },
       {
+        name: "honeypot-shadow",
+        description: "Log honeypot evidence without acting on it (default: true)",
+        type: 5,
+        required: false,
+      },
+      {
         name: "vpn-check",
         description: "Enable VPN/proxy detection (default: true)",
         type: 5,

@@ -614,6 +614,7 @@ async function autoSetup(guild, options = {}) {
       raidAge: options.raidAge ?? 30,
       raidTiming: options.raidTiming ?? 2500,
       honeypot: options.honeypot ?? true,
+      honeypotShadow: options.honeypotShadow ?? true,
       vpnCheck: options.vpnCheck ?? true,
       newAccountAction: options.newAccountAction || "warn",
       suspiciousAction: options.suspiciousAction || "flag",

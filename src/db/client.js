@@ -275,7 +275,7 @@ async function checkVerificationPolicySchema(query = getSql(), logger = console)
         AND column_name IN ('max_attempts', 'cooldown_seconds', 'review_enabled',
           'cooldown_seconds_1', 'cooldown_seconds_2', 'review_timeout_hours',
           'network_fail_mode', 'auto_verify_enabled', 'vpn_action',
-          'honeypot_action', 'new_account_days', 'new_account_action',
+          'honeypot_action', 'honeypot_shadow', 'new_account_days', 'new_account_action',
           'verification_timeout_minutes', 'verification_reminder_minutes',
           'raid_action', 'captcha_provider', 'orbit_difficulty')
     `;
@@ -323,7 +323,7 @@ async function saveGuildConfig(config) {
         log_channel_id, verified_role_id, unverified_role_id,
         quarantined_role_id, member_role_ids, verify_timeout,
         min_account_age, raid_threshold, raid_age, raid_timing,
-        honeypot_enabled, vpn_check_enabled, new_account_action,
+        honeypot_enabled, honeypot_shadow, vpn_check_enabled, new_account_action,
         suspicious_action, webhook_url, setup_done,
         verification_timeout_minutes, verification_reminder_minutes
       ) VALUES (
@@ -331,7 +331,7 @@ async function saveGuildConfig(config) {
         ${config.logChannelId}, ${config.verifiedRoleId}, ${config.unverifiedRoleId},
         ${config.quarantinedRoleId}, ${config.memberRoleIds || []}, ${config.verifyTimeout ?? 60},
         ${config.minAccountAge ?? 7}, ${config.raidThreshold ?? 10}, ${config.raidAge ?? 30},
-        ${config.raidTiming ?? 2500}, ${config.honeypot ?? true}, ${config.vpnCheck ?? true},
+        ${config.raidTiming ?? 2500}, ${config.honeypot ?? true}, ${config.honeypotShadow ?? true}, ${config.vpnCheck ?? true},
         ${config.newAccountAction ?? "warn"}, ${config.suspiciousAction ?? "flag"},
         ${config.webhookUrl ?? null}, true,
         ${config.memberTimeoutMinutes ?? 0}, ${config.timeoutReminderMinutes ?? 30}
@@ -350,6 +350,7 @@ async function saveGuildConfig(config) {
         raid_age               = EXCLUDED.raid_age,
         raid_timing            = EXCLUDED.raid_timing,
         honeypot_enabled       = EXCLUDED.honeypot_enabled,
+        honeypot_shadow        = EXCLUDED.honeypot_shadow,
         vpn_check_enabled      = EXCLUDED.vpn_check_enabled,
         new_account_action     = EXCLUDED.new_account_action,
         suspicious_action      = EXCLUDED.suspicious_action,
