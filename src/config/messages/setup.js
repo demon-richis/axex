@@ -472,7 +472,7 @@ module.exports.success = ({
       `${E.invisible} ${E.protected} **Min age:** \`${settings.minAge ?? 7}d\``,
       `${E.invisible} ${E.timeout} **Member timeout:** \`${(settings.memberTimeoutMinutes ?? 0) > 0 ? `${settings.memberTimeoutMinutes}m / reminder ${settings.timeoutReminderMinutes ?? 30}m` : "disabled"}\``,
       `${E.invisible} ${E.antiRaid} **Raid:** \`${settings.raidThreshold ?? 10}/${settings.raidAge ?? 30}s\``,
-      `${E.invisible} ${E.honeypot} **Honeypot:** ${settings.honeypot === false ? "Off" : "On"}`,
+      `${E.invisible} ${E.honeypot} **Honeypot:** ${settings.honeypot === false ? "Off" : (settings.honeypotShadow === false ? "Enforcing" : "Shadow")} · sensitivity ${settings.honeypotSensitivity ?? "medium"}`,
       `${E.invisible} ${E.vpn} **VPN:** ${settings.vpnCheck === false ? "Off" : "On"}`,
       channelsSkipped.length ? `${E.invisible} ${E.warning} **Skipped channels:** ${channelsSkipped.slice(0, 10).map((item) => `#${item.name} (${item.reason})`).join(", ")}${channelsSkipped.length > 10 ? ` +${channelsSkipped.length - 10} more` : ""}` : null,
       warnings.length ? `${E.invisible} ${E.warning} **Warnings:** ${warnings.slice(0, 3).join("; ")}` : null,
@@ -489,7 +489,7 @@ module.exports.settings = (config = {}) =>
     `${E.scan} __**AxeX Verification Settings**__\n` +
       `${E.invisible} ${E.success} **Attempts:** \`${config.max_attempts ?? 3}\` · **Cooldowns:** \`${config.cooldown_seconds ?? "180 / 10800"}\`\n` +
       `${E.invisible} ${E.network} **VPN action:** \`${config.vpn_check_enabled === false ? "allow" : "block"}\` · **Honeypot:** \`${config.honeypot_enabled === false ? "flag" : "quarantine"}\`\n` +
-      `${E.invisible} ${E.honeypot} **Honeypot shadow:** \`${config.honeypot_shadow === false ? "disabled" : "enabled"}\`\n` +
+      `${E.invisible} ${E.honeypot} **Honeypot mode:** \`${config.honeypot_shadow === false ? "Enforcing" : "Shadow"} · sensitivity ${config.honeypot_sensitivity ?? "medium"}\`\n` +
       `${E.invisible} ${E.user} **New account:** \`${config.min_account_age ?? 7} days / ${config.new_account_action === "block" ? "block" : config.new_account_action === "strict" ? "raise_level" : "flag"}\`\n` +
       `${E.invisible} ${E.timeout} **Verify timeout:** \`${config.verify_timeout ?? 60}s\` · **Review:** \`${config.review_enabled ? "enabled" : "disabled"}\`\n` +
       `${E.invisible} ${E.reminder} **Member timeout:** \`${(config.verification_timeout_minutes ?? 0) > 0 ? `${config.verification_timeout_minutes}m / reminder ${config.verification_reminder_minutes ?? 30}m` : "disabled"}\`\n` +

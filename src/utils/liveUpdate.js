@@ -189,6 +189,8 @@ function mergeSummary(existing, data, row) {
   if (data.honeypotBand !== undefined && ["none", "flag", "act"].includes(data.honeypotBand)) summary.flags.honeypotBand = data.honeypotBand;
   if (data.honeypotReasons !== undefined) summary.flags.honeypotReasons = Array.isArray(data.honeypotReasons) ? data.honeypotReasons.slice(0, 8) : [];
   if (data.honeypotShadow !== undefined) summary.flags.honeypotShadow = Boolean(data.honeypotShadow);
+  if (data.honeypotEffectiveAction !== undefined) summary.flags.honeypotEffectiveAction = String(data.honeypotEffectiveAction).slice(0, 20);
+  if (data.honeypotSensitivity !== undefined && ["low", "medium", "high"].includes(data.honeypotSensitivity)) summary.flags.honeypotSensitivity = data.honeypotSensitivity;
   if (data.botDetected !== undefined) summary.flags.botDetected = Boolean(data.botDetected);
   if (data.networkSignals && Array.isArray(data.networkSignals)) {
     summary.flags.networkSignals = data.networkSignals

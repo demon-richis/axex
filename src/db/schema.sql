@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS guild_config (
   raid_timing           INTEGER DEFAULT 2500,
   honeypot_enabled      BOOLEAN DEFAULT TRUE,
   honeypot_shadow       BOOLEAN DEFAULT TRUE,
+  honeypot_sensitivity   TEXT DEFAULT 'medium',
   vpn_check_enabled     BOOLEAN DEFAULT TRUE,
   new_account_action    TEXT DEFAULT 'warn',
   suspicious_action     TEXT DEFAULT 'flag',

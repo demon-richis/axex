@@ -615,6 +615,7 @@ async function autoSetup(guild, options = {}) {
       raidTiming: options.raidTiming ?? 2500,
       honeypot: options.honeypot ?? true,
       honeypotShadow: options.honeypotShadow ?? true,
+      honeypotSensitivity: options.honeypotSensitivity || "medium",
       vpnCheck: options.vpnCheck ?? true,
       newAccountAction: options.newAccountAction || "warn",
       suspiciousAction: options.suspiciousAction || "flag",
@@ -660,6 +661,7 @@ async function autoSetup(guild, options = {}) {
           logChannelId: logChannel.id,
           verifiedRoleId: verifiedRole.id,
           quarantineRoleId: quarantinedRole.id,
+          honeypotSensitivity: options.honeypotSensitivity || "medium",
         }),
       });
       if (!registerRes.ok) throw new Error("registration rejected");
@@ -749,6 +751,8 @@ async function autoSetup(guild, options = {}) {
                 minAge: config.minAccountAge,
                 raidThreshold: config.raidThreshold,
                 honeypot: config.honeypot,
+                honeypotShadow: config.honeypotShadow,
+                honeypotSensitivity: config.honeypotSensitivity,
                 vpnCheck: config.vpnCheck,
               },
             }),

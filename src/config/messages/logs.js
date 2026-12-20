@@ -6,6 +6,7 @@ const {
   StringSelectMenuBuilder,
 } = require("discord.js");
 const E = require("../../verification/emojis");
+const { readableHoneypotReason } = require("../../utils/verificationPolicy");
 
 function safe(value, fallback = "N/A", limit = 180) {
   return String(value ?? fallback)
@@ -120,10 +121,12 @@ function verificationCase(state = {}) {
   }
   if (flags.honeypotScore !== undefined) lines.push(line(E.honeypot, "Honeypot score", chip(`${safe(flags.honeypotScore, "N/A", 8)}/100`, 12)));
   if (flags.honeypotBand) lines.push(line(E.honeypot, "Honeypot band", chip(flags.honeypotBand, 12)));
+  if (flags.honeypotSensitivity) lines.push(line(E.honeypot, "Honeypot sensitivity", chip(flags.honeypotSensitivity, 12)));
+  if (flags.honeypotEffectiveAction) lines.push(line(E.honeypot, "Honeypot action", chip(flags.honeypotShadow ? `would have acted: ${flags.honeypotEffectiveAction}` : flags.honeypotEffectiveAction, 40)));
   for (const honeypotReason of cleanHoneypotReasons(flags.honeypotReasons)) {
-    lines.push(line(E.warning, "Honeypot reason", chip(honeypotReason.replace(/[_-]+/g, " "), 80)));
+    lines.push(line(E.warning, "Honeypot reason", chip(readableHoneypotReason(honeypotReason), 80)));
   }
-  if (flags.honeypotShadow) lines.push(line(E.reminder, "Shadow mode", chip("would have acted: configured action", 80)));
+  if (flags.honeypotShadow) lines.push(line(E.reminder, "Shadow mode", chip(`would have acted: ${flags.honeypotEffectiveAction || "configured action"}`, 80)));
   const review = state?.review || state?.summary?.review;
   if (review?.actorId) {
     lines.push(
@@ -292,8 +295,10 @@ function verificationSection(state = {}, section, events = []) {
     lines.push(line(E.warning, "Reason", chip(safe(final.reason, "No reason recorded", 120), 120)));
     if (flags.honeypotScore !== undefined) lines.push(line(E.honeypot, "Honeypot score", chip(`${safe(flags.honeypotScore, "N/A", 8)}/100`, 12)));
     if (flags.honeypotBand) lines.push(line(E.honeypot, "Honeypot band", chip(flags.honeypotBand, 12)));
-    for (const reason of cleanHoneypotReasons(flags.honeypotReasons)) lines.push(line(E.warning, "Honeypot reason", chip(reason.replace(/[_-]+/g, " "), 80)));
-    if (flags.honeypotShadow) lines.push(line(E.reminder, "Shadow mode", chip("would have acted: configured action", 80)));
+    if (flags.honeypotSensitivity) lines.push(line(E.honeypot, "Honeypot sensitivity", chip(flags.honeypotSensitivity, 12)));
+    if (flags.honeypotEffectiveAction) lines.push(line(E.honeypot, "Honeypot action", chip(flags.honeypotShadow ? `would have acted: ${flags.honeypotEffectiveAction}` : flags.honeypotEffectiveAction, 40)));
+    for (const reason of cleanHoneypotReasons(flags.honeypotReasons)) lines.push(line(E.warning, "Honeypot reason", chip(readableHoneypotReason(reason), 80)));
+    if (flags.honeypotShadow) lines.push(line(E.reminder, "Shadow mode", chip(`would have acted: ${flags.honeypotEffectiveAction || "configured action"}`, 80)));
   } else if (section === "timeline") {
     const recent = events.slice(-12);
     if (!recent.length) lines.push(line(E.arrow, "Events", chip("None recorded", 30)));
@@ -309,8 +314,10 @@ function verificationSection(state = {}, section, events = []) {
     lines.push(line(E.honeypot, "Honeypot", yesNo(flags.honeypot, "Triggered", "Not triggered", "Not recorded")));
     if (flags.honeypotScore !== undefined) lines.push(line(E.honeypot, "Score", chip(`${safe(flags.honeypotScore, "N/A", 8)}/100`, 12)));
     if (flags.honeypotBand) lines.push(line(E.honeypot, "Band", chip(flags.honeypotBand, 12)));
-    for (const reason of cleanHoneypotReasons(flags.honeypotReasons)) lines.push(line(E.warning, "Reason", chip(reason.replace(/[_-]+/g, " "), 80)));
-    if (flags.honeypotShadow) lines.push(line(E.reminder, "Shadow mode", chip("would have acted: configured action", 80)));
+    if (flags.honeypotSensitivity) lines.push(line(E.honeypot, "Sensitivity", chip(flags.honeypotSensitivity, 12)));
+    if (flags.honeypotEffectiveAction) lines.push(line(E.honeypot, "Action", chip(flags.honeypotShadow ? `would have acted: ${flags.honeypotEffectiveAction}` : flags.honeypotEffectiveAction, 40)));
+    for (const reason of cleanHoneypotReasons(flags.honeypotReasons)) lines.push(line(E.warning, "Reason", chip(readableHoneypotReason(reason), 80)));
+    if (flags.honeypotShadow) lines.push(line(E.reminder, "Shadow mode", chip(`would have acted: ${flags.honeypotEffectiveAction || "configured action"}`, 80)));
     lines.push(line(E.bot, "Bot signal", yesNo(flags.botDetected, "Detected", "Not detected", "Not recorded")));
     const signals = cleanSignals(flags.networkSignals);
     if (signals.length) lines.push(line(E.warning, "Signals", signals.map((value) => chip(value, 60)).join(" ")));

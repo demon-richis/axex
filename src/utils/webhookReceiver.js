@@ -15,12 +15,7 @@ let retryWorker;
 const webhookBuckets = new Map();
 const verificationBuckets = new Map();
 
-const HONEYPOT_REASON_LABELS = Object.freeze({
-  CLICKED_TRAP: "Clicked honeypot trap",
-  HONEYPOT_TRIGGERED: "Honeypot triggered",
-  FAST_CLICK: "Suspiciously fast click",
-  BOT_SIGNAL: "Automated-client signal",
-});
+const { readableHoneypotReason: policyReasonLabel } = require("./verificationPolicy");
 
 function normalizeHoneypotEvidence(payload = {}) {
   const has = (key) => Object.prototype.hasOwnProperty.call(payload, key);
@@ -38,12 +33,13 @@ function normalizeHoneypotEvidence(payload = {}) {
       : undefined,
     band: ["none", "flag", "act"].includes(payload.honeypotBand) ? payload.honeypotBand : undefined,
     shadow: typeof payload.honeypotShadow === "boolean" ? payload.honeypotShadow : undefined,
+    effectiveAction: ["flag", "quarantine", "kick", "ban"].includes(payload.honeypotEffectiveAction) ? payload.honeypotEffectiveAction : undefined,
+    sensitivity: ["low", "medium", "high"].includes(payload.honeypotSensitivity) ? payload.honeypotSensitivity : undefined,
   };
 }
 
 function readableHoneypotReason(code) {
-  const value = String(code || "").trim();
-  return HONEYPOT_REASON_LABELS[value] || value.replace(/[_-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase()).slice(0, 80);
+  return policyReasonLabel(code);
 }
 
 function honeypotEvidenceLines(evidence) {
@@ -358,10 +354,15 @@ app.post("/webhook/verify-result", async (req, res) => {
       "honeypotReasons",
       "honeypotBand",
       "honeypotShadow",
+      "honeypotEffectiveAction",
+      "honeypotSensitivity",
     ].some((key) => Object.prototype.hasOwnProperty.call(payload, key));
     const honeypotShadow = hasHoneypotV2Field
       ? honeypotEvidence.shadow ?? config?.honeypot_shadow ?? true
       : false;
+    const configuredHoneypotAction = ["flag", "quarantine", "kick", "ban"].includes(honeypotAction) ? honeypotAction : "quarantine";
+    const honeypotEffectiveAction = honeypotEvidence.effectiveAction || configuredHoneypotAction;
+    const honeypotSensitivity = honeypotEvidence.sensitivity || config?.honeypot_sensitivity || "medium";
     const state = await getGuildState(normalizedGuildId);
     if (!config)
       return res.status(404).json({
@@ -527,13 +528,13 @@ app.post("/webhook/verify-result", async (req, res) => {
         vpnDetected: Boolean(vpnDetected),
         botDetected: Boolean(botDetected),
         honeypot: Boolean(honeypotTriggered),
-        honeypotAction: ["flag", "quarantine", "kick", "ban"].includes(honeypotAction)
-          ? honeypotAction
-          : "quarantine",
+        honeypotAction: configuredHoneypotAction,
         honeypotScore: honeypotEvidence.score,
         honeypotBand: honeypotEvidence.band,
         honeypotReasons: honeypotEvidence.reasons,
         honeypotShadow,
+        honeypotEffectiveAction,
+        honeypotSensitivity,
         networkSignals,
         attempts: Number.isFinite(Number(attempts)) ? Number(attempts) : null,
         caseCode,
@@ -548,10 +549,10 @@ app.post("/webhook/verify-result", async (req, res) => {
         eventId: `VERIFY-${normalizedReferenceId}`,
       };
       if (terminal) {
-        const configuredHoneypotAction = honeypotTriggered ? failureOptions.honeypotAction : "quarantine";
-        const action = honeypotTriggered && honeypotShadow ? "quarantine" : configuredHoneypotAction;
+        const effectiveAction = honeypotTriggered ? (failureOptions.honeypotEffectiveAction || failureOptions.honeypotAction) : "quarantine";
+        const action = honeypotTriggered && honeypotShadow ? "quarantine" : effectiveAction;
         const shadowReason = honeypotTriggered && honeypotShadow
-          ? `would have acted: ${configuredHoneypotAction}`
+          ? `would have acted: ${effectiveAction}`
           : null;
         const actionReason = shadowReason ? `${reason}; ${shadowReason}` : reason;
         if (action === "kick" || action === "ban") {
@@ -590,7 +591,7 @@ app.post("/webhook/verify-result", async (req, res) => {
           accountAge,
           attempts: failureOptions.attempts,
           reason: honeypotTriggered && honeypotShadow
-            ? `${reason}; would have acted: ${failureOptions.honeypotAction}`
+            ? `${reason}; would have acted: ${failureOptions.honeypotEffectiveAction || failureOptions.honeypotAction}`
             : reason,
           ipFlagged: Boolean(flagged),
           vpnDetected: Boolean(vpnDetected),
@@ -736,6 +737,8 @@ app.post("/webhook/verify-result", async (req, res) => {
       honeypotBand: honeypotEvidence.band,
       honeypotReasons: honeypotEvidence.reasons,
       honeypotShadow,
+      honeypotEffectiveAction,
+      honeypotSensitivity,
       networkSignals,
       eventId: `VERIFY-${normalizedReferenceId}`,
     });

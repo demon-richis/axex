@@ -4,6 +4,7 @@ const DEFAULT_VERIFICATION_POLICY = Object.freeze({
   vpnAction: "block",
   honeypotAction: "quarantine",
   honeypotShadow: true,
+  honeypotSensitivity: "medium",
   newAccountDays: 7,
   newAccountAction: "flag",
   networkFailMode: "closed",
@@ -30,6 +31,7 @@ const VERIFICATION_POLICY_COLUMNS = Object.freeze([
   "vpn_action",
   "honeypot_action",
   "honeypot_shadow",
+  "honeypot_sensitivity",
   "new_account_days",
   "new_account_action",
   "raid_action",
@@ -78,6 +80,7 @@ function buildVerificationPolicy(config = {}) {
   const storedVpnAction = config.vpn_action ?? config.vpnAction;
   const storedHoneypotAction = config.honeypot_action ?? config.honeypotAction;
   const storedHoneypotShadow = config.honeypot_shadow ?? config.honeypotShadow;
+  const storedHoneypotSensitivity = config.honeypot_sensitivity ?? config.honeypotSensitivity;
   const storedNewAccountDays = config.new_account_days ?? config.newAccountDays;
   const storedNewAccountAction = config.new_account_action_policy ?? config.newAccountActionPolicy ?? newAccountAction;
   const storedRaidAction = config.raid_action ?? config.raidAction;
@@ -100,6 +103,7 @@ function buildVerificationPolicy(config = {}) {
   const effectiveMemberTimeout = boundedMemberTimeout === 1 ? 0 : boundedMemberTimeout;
   const validVpnActions = ["allow", "flag", "challenge", "block"];
   const validHoneypotActions = ["flag", "quarantine", "kick", "ban"];
+  const validHoneypotSensitivities = ["low", "medium", "high"];
   const validRaidActions = ["flag", "force_review_new_accounts", "stricter_attempts"];
   const validCaptchaProviders = ["turnstile", "orbit", "auto"];
   const validOrbitDifficulties = ["medium", "high", "extreme"];
@@ -132,6 +136,9 @@ function buildVerificationPolicy(config = {}) {
     honeypotShadow: typeof storedHoneypotShadow === "boolean"
       ? storedHoneypotShadow
       : DEFAULT_VERIFICATION_POLICY.honeypotShadow,
+    honeypotSensitivity: validHoneypotSensitivities.includes(storedHoneypotSensitivity)
+      ? storedHoneypotSensitivity
+      : DEFAULT_VERIFICATION_POLICY.honeypotSensitivity,
     networkFailMode: networkFailMode === "open" || networkFailMode === "open_flag" ? "open_flag" : "closed",
     verifyTimeoutSeconds: boundedNumber(config.verify_timeout, DEFAULT_VERIFICATION_POLICY.verifyTimeoutSeconds, 15, 900),
     reviewEnabled: reviewEnabled === true,
@@ -155,4 +162,26 @@ function buildVerificationPolicy(config = {}) {
   };
 }
 
-module.exports = { DEFAULT_VERIFICATION_POLICY, VERIFICATION_POLICY_COLUMNS, buildVerificationPolicy };
+const HONEYPOT_REASON_LABELS = Object.freeze({
+  trap_field_filled: "Hidden field was filled",
+  trap_button_click: "Hidden button was clicked",
+  webdriver: "Automation (webdriver) detected",
+  too_fast: "Submitted unusually fast",
+  no_interaction: "No mouse, touch or keyboard activity",
+  fill_spread_tiny: "Trap fields filled almost instantly",
+  legacy_client_flag: "Client reported honeypot",
+  vpn: "VPN or proxy detected",
+  new_account: "New Discord account",
+  field_filled: "Hidden field was filled",
+  button_clicked: "Hidden button was clicked",
+  legacy_trigger: "Client reported honeypot",
+  CLICKED_TRAP: "CLICKED TRAP",
+  HONEYPOT_TRIGGERED: "HONEYPOT TRIGGERED",
+  FAST_CLICK: "FAST CLICK",
+  BOT_SIGNAL: "BOT SIGNAL",
+});
+function readableHoneypotReason(code) {
+  const value = String(code || "").trim();
+  return HONEYPOT_REASON_LABELS[value] || value.replace(/[_-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase()).slice(0, 80);
+}
+module.exports = { DEFAULT_VERIFICATION_POLICY, VERIFICATION_POLICY_COLUMNS, HONEYPOT_REASON_LABELS, buildVerificationPolicy, readableHoneypotReason };

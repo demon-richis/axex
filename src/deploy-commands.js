@@ -75,6 +75,17 @@ const commands = [
         required: false,
       },
       {
+        name: "honeypot-sensitivity",
+        description: "Honeypot detection sensitivity (default: medium)",
+        type: 3,
+        required: false,
+        choices: [
+          { name: "Low", value: "low" },
+          { name: "Medium", value: "medium" },
+          { name: "High", value: "high" },
+        ],
+      },
+      {
         name: "vpn-check",
         description: "Enable VPN/proxy detection (default: true)",
         type: 5,

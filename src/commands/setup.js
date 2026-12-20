@@ -212,6 +212,7 @@ async function executeDeferred(interaction) {
   const raidTiming = interaction.options.getInteger("raid-timing") ?? 2500;
   const honeypot = interaction.options.getBoolean("honeypot") ?? true;
   const honeypotShadow = interaction.options.getBoolean("honeypot-shadow") ?? true;
+  const honeypotSensitivity = interaction.options.getString("honeypot-sensitivity") ?? "medium";
   const vpnCheck = interaction.options.getBoolean("vpn-check") ?? true;
   const memberTimeoutMinutes =
     interaction.options.getInteger("member-timeout-minutes") ?? 0;
@@ -239,6 +240,7 @@ async function executeDeferred(interaction) {
     raidTiming,
     honeypot,
     honeypotShadow,
+    honeypotSensitivity,
     vpnCheck,
     memberTimeoutMinutes,
     timeoutReminderMinutes,
