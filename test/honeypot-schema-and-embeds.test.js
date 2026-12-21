@@ -172,7 +172,6 @@ test("honeypot, ignore, repair and prefix paths do not use plain reply content",
   const prefix = read("src/prefix/handler.js");
   assert.doesNotMatch(prefix, /message\.reply\(\s*["']/);
   assert.doesNotMatch(prefix, /\bcontent\s*:/);
-  assert.doesNotMatch(prefix, /\bcontent\s*:/);
 
   const setupCommand = read("src/commands/setup.js");
   const repairCommand = read("src/commands/axex.js");
@@ -190,10 +189,6 @@ test("honeypot, ignore, repair and prefix paths do not use plain reply content",
   const channelPrompt = read("src/events/channelSetupPrompt.js");
   assert.match(channelPrompt, /embeds\.setup\.newChannelPrompt\(channel\)/);
   assert.doesNotMatch(channelPrompt, /new EmbedBuilder/);
-
-  const entrypoint = read("index.js");
-  assert.match(entrypoint, /prefixCommandError\(error\)/);
-  assert.match(entrypoint, /error\?\.code/);
 
   const entrypoint = read("index.js");
   assert.match(entrypoint, /prefixCommandError\(error\)/);
