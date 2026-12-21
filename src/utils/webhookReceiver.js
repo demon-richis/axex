@@ -12,6 +12,7 @@ let server;
 let discordClient;
 let retryTimer;
 let retryWorker;
+let honeypotCleanupTimer;
 const webhookBuckets = new Map();
 const verificationBuckets = new Map();
 
@@ -332,6 +333,8 @@ app.post("/webhook/verify-result", async (req, res) => {
       completeVerificationCallback,
       retryVerificationCallback,
       completeRoleUpdateRetriesForReference,
+      insertHoneypotEvent,
+      updateHoneypotEvent,
     } = require("../db/client");
     const {
       accountAgeDays,
@@ -425,6 +428,22 @@ app.post("/webhook/verify-result", async (req, res) => {
       });
     }
     callbackClaimId = claim.claimId;
+    let honeypotEvent = null;
+    if (honeypotEvidence.band && honeypotEvidence.band !== "none") {
+      honeypotEvent = typeof insertHoneypotEvent === "function" ? await insertHoneypotEvent({
+        guildId: normalizedGuildId,
+        userId: normalizedUserId,
+        caseId: caseCode || null,
+        referenceId: normalizedReferenceId,
+        score: honeypotEvidence.score,
+        band: honeypotEvidence.band,
+        sensitivity: honeypotSensitivity,
+        shadow: honeypotShadow,
+        actionTaken: honeypotShadow ? "none" : (honeypotEvidence.band === "act" ? honeypotEffectiveAction : "flag"),
+        wouldHaveActed: honeypotEffectiveAction,
+        reasonCodes: honeypotEvidence.reasons || [],
+      }) : null;
+    }
     retryClaim = async (reason) => {
       if (!callbackClaimId) return;
       const currentClaimId = callbackClaimId;
@@ -535,6 +554,7 @@ app.post("/webhook/verify-result", async (req, res) => {
         honeypotShadow,
         honeypotEffectiveAction,
         honeypotSensitivity,
+        honeypotEventId: honeypotEvent?.id,
         networkSignals,
         attempts: Number.isFinite(Number(attempts)) ? Number(attempts) : null,
         caseCode,
@@ -601,10 +621,12 @@ app.post("/webhook/verify-result", async (req, res) => {
           honeypotBand: honeypotEvidence.band,
           honeypotReasons: honeypotEvidence.reasons,
           honeypotShadow,
+          honeypotEventId: honeypotEvent?.id,
           networkSignals,
           eventId: `VERIFY-${normalizedReferenceId}`,
         });
       }
+      if (honeypotEvent && !honeypotShadow && typeof updateHoneypotEvent === "function") await updateHoneypotEvent(normalizedReferenceId, { actionTaken: terminal ? (honeypotEffectiveAction || "quarantine") : "flag" });
       const completed = await completeVerificationCallback(
         normalizedReferenceId,
         callbackClaimId,
@@ -838,6 +860,8 @@ function startWebhookReceiver(client, configuredPort) {
   });
   const retryIntervalMs = roleRetryIntervalMs();
   retryTimer = setInterval(() => void processRoleUpdateRetries(), retryIntervalMs);
+  honeypotCleanupTimer = setInterval(() => { void db.cleanupHoneypotEvents(90).catch((error) => console.error("[Axex] Honeypot cleanup failed:", error.message)); }, 24 * 60 * 60 * 1000);
+  honeypotCleanupTimer.unref?.();
   retryTimer.unref?.();
   void processRoleUpdateRetries();
   return server;
@@ -849,6 +873,7 @@ async function stopWebhookReceiver() {
     clearInterval(retryTimer);
     retryTimer = null;
   }
+  if (honeypotCleanupTimer) { clearInterval(honeypotCleanupTimer); honeypotCleanupTimer = null; }
   const closingServer = server;
   server = null;
   const closePromise = closingServer

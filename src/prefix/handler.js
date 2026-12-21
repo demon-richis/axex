@@ -4,6 +4,8 @@ const {
   removeIgnoredChannel,
   listIgnoredChannels,
   getGuildConfig,
+  getHoneypotStats,
+  getRecentHoneypotEvents,
 } = require("../db/client");
 const { isAxexAdmin } = require("../utils/axexAdmin");
 const { autoSetup, preflight, SetupError } = require("../setup/autoSetup");
@@ -36,6 +38,22 @@ async function execute(message, client) {
   }
   if (!(await ownerOrAdmin(message))) {
     await message.reply({ embeds: [embeds.setup.permissionDenied()] }).catch(() => {});
+    return;
+  }
+  if (parsed.command === "honeypot") {
+    const subcommand = parsed.args[0];
+    if (subcommand === "stats") {
+      const row = await getHoneypotStats(message.guild.id);
+      const config = await getGuildConfig(message.guild.id);
+      await message.reply({ embeds: [embeds.honeypot.stats(row, config)] }).catch(() => {});
+      return;
+    }
+    if (subcommand === "recent") {
+      const rows = await getRecentHoneypotEvents(message.guild.id, 10);
+      await message.reply({ embeds: [embeds.honeypot.recent(rows)] }).catch(() => {});
+      return;
+    }
+    await message.reply("Usage: $honeypot stats | $honeypot recent").catch(() => {});
     return;
   }
   if (parsed.command === "ignore") {

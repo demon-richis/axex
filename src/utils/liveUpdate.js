@@ -145,6 +145,7 @@ function mergeSummary(existing, data, row) {
     expired: Boolean(existing?.expired),
     errors: Array.isArray(existing?.errors) ? [...existing.errors] : [],
     flags: { ...(existing?.flags || {}) },
+    honeypotEventId: data.honeypotEventId ?? existing?.honeypotEventId ?? null,
     review: { ...(existing?.review || {}), ...(data.review || {}) },
   };
   if (data.logType === "reviewPending" && !summary.review.startedAt) {

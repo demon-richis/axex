@@ -9,4 +9,5 @@ module.exports = {
   system: require("./system"),
   audit: require("./audit"),
   botVerification: require("./botVerification"),
+  honeypot: require("./honeypot"),
 };

@@ -38,6 +38,7 @@ const REQUIRED_TABLES = [
   "verification_callback_receipts",
   "role_update_retries",
   "quarantine_cases",
+  "honeypot_events",
   "guild_state",
   "verification_cases",
   "guild_ignored_channels",
@@ -525,6 +526,103 @@ async function failRoleUpdateRetry(id, claimToken, error, attemptCount) {
   return roleUpdateRetryStore.fail(id, claimToken, error, attemptCount);
 }
 
+async function insertHoneypotEvent(data) {
+  try {
+    const rows = await getSql()`
+      INSERT INTO honeypot_events
+        (guild_id, user_id, case_id, reference_id, score, band, sensitivity, shadow, action_taken, would_have_acted, reason_codes)
+      VALUES
+        (${data.guildId}, ${data.userId}, ${data.caseId || null}, ${data.referenceId}, ${Number(data.score) || 0}, ${data.band}, ${data.sensitivity || "medium"}, ${data.shadow !== false}, ${data.actionTaken || "none"},
+         ${data.wouldHaveActed || null}, ${Array.isArray(data.reasonCodes) ? data.reasonCodes.slice(0, 8) : []})
+      ON CONFLICT (reference_id) DO NOTHING
+      RETURNING id, guild_id, user_id, reference_id, band, action_taken, would_have_acted, reason_codes, created_at, released_at, appealed_at
+    `;
+    if (rows[0]) return rows[0];
+    const existing = await getSql()`SELECT * FROM honeypot_events WHERE reference_id = ${data.referenceId} LIMIT 1`;
+    return existing[0] || null;
+  } catch (error) {
+    console.error(`Could not write honeypot event for ${data.guildId}/${data.userId}:`, error.message);
+    return null;
+  }
+}
+
+async function updateHoneypotEvent(referenceId, updates = {}) {
+  try {
+    const rows = await getSql()`
+      UPDATE honeypot_events
+      SET action_taken = COALESCE(${updates.actionTaken ?? null}, action_taken),
+          would_have_acted = COALESCE(${updates.wouldHaveActed ?? null}, would_have_acted)
+      WHERE reference_id = ${referenceId}
+      RETURNING *
+    `;
+    return rows[0] || null;
+  } catch (error) {
+    console.error(`Could not update honeypot event ${referenceId}:`, error.message);
+    return null;
+  }
+}
+
+async function getHoneypotEvent(eventId) {
+  const rows = await getSql()`SELECT * FROM honeypot_events WHERE id = ${eventId} LIMIT 1`;
+  return rows[0] || null;
+}
+
+async function markHoneypotEventReleased(eventId, moderatorId, note = null) {
+  const rows = await getSql()`
+    UPDATE honeypot_events SET released_at = COALESCE(released_at, NOW()), released_by = COALESCE(released_by, ${moderatorId || null})
+    WHERE id = ${eventId} AND released_at IS NULL
+    RETURNING *
+  `;
+  return rows[0] || null;
+}
+
+async function markHoneypotEventAppealed(eventId) {
+  const rows = await getSql()`
+    UPDATE honeypot_events SET appealed_at = COALESCE(appealed_at, NOW())
+    WHERE id = ${eventId} AND appealed_at IS NULL AND released_at IS NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM honeypot_events prior
+        WHERE prior.guild_id = honeypot_events.guild_id AND prior.user_id = honeypot_events.user_id
+          AND prior.appealed_at IS NOT NULL AND prior.appealed_at >= NOW() - INTERVAL '24 hours'
+      )
+    RETURNING *
+  `;
+  return rows[0] || null;
+}
+
+async function getHoneypotStats(guildId, sinceDays = 30) {
+  const rows = await getSql()`
+    SELECT COUNT(*)::int AS total,
+      COUNT(*) FILTER (WHERE band = 'flag')::int AS flagged,
+      COUNT(*) FILTER (WHERE band = 'act')::int AS acted,
+      COUNT(*) FILTER (WHERE shadow = TRUE)::int AS shadowed,
+      COUNT(*) FILTER (WHERE released_at IS NOT NULL)::int AS released,
+      COUNT(*) FILTER (WHERE appealed_at IS NOT NULL)::int AS appealed
+    FROM honeypot_events
+    WHERE guild_id = ${guildId} AND created_at >= NOW() - ${Math.max(1, Number(sinceDays) || 30)} * INTERVAL '1 day'
+  `;
+  const reasons = await getSql()`
+    SELECT reason, COUNT(*)::int AS count FROM (SELECT unnest(reason_codes) AS reason FROM honeypot_events WHERE guild_id = ${guildId} AND created_at >= NOW() - ${Math.max(1, Number(sinceDays) || 30)} * INTERVAL '1 day') reasons
+    GROUP BY reason ORDER BY count DESC, reason ASC LIMIT 3
+  `;
+  return { ...(rows[0] || { total: 0, flagged: 0, acted: 0, shadowed: 0, released: 0, appealed: 0 }), topReasons: reasons };
+}
+
+async function getRecentHoneypotEvents(guildId, limit = 10) {
+  return getSql()`
+    SELECT * FROM honeypot_events WHERE guild_id = ${guildId}
+    ORDER BY created_at DESC LIMIT ${Math.min(50, Math.max(1, Number(limit) || 10))}
+  `;
+}
+
+async function cleanupHoneypotEvents(days = 90) {
+  const rows = await getSql()`
+    DELETE FROM honeypot_events WHERE created_at < NOW() - ${Math.max(1, Number(days) || 90)} * INTERVAL '1 day'
+    RETURNING id
+  `;
+  return rows.length;
+}
+
 async function createQuarantineCase(data) {
   try {
     const existing = await getSql()`
@@ -719,6 +817,14 @@ module.exports = {
   completeRoleUpdateRetry,
   failRoleUpdateRetry,
   createQuarantineCase,
+  insertHoneypotEvent,
+  updateHoneypotEvent,
+  getHoneypotEvent,
+  markHoneypotEventReleased,
+  markHoneypotEventAppealed,
+  getHoneypotStats,
+  getRecentHoneypotEvents,
+  cleanupHoneypotEvents,
   getQuarantineCases,
   getQuarantineCase,
   resolveQuarantineCase,

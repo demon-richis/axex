@@ -8,10 +8,74 @@ const { botVerificationStore } = require("../db/client");
 const { isAxexAdmin } = require("../utils/axexAdmin");
 const { sendLiveUpdate } = require("../utils/liveUpdate");
 const { addIgnoredChannel } = require("../db/client");
+const { getPortalApiKey } = require("../config/runtime");
+const websiteUrl = require("../utils/websiteUrl");
 const { applyAxexRestrictions } = require("../setup/restrictions");
 const { markEditing, isPromptExpired } = require("../events/channelSetupPrompt");
 
+async function handleHoneypotAppeal(interaction, eventId) {
+  const db = require("../db/client");
+  const event = await db.getHoneypotEvent(eventId).catch(() => null);
+  if (!event || event.guild_id !== interaction.guild?.id || event.user_id !== interaction.user?.id || event.released_at) {
+    await interaction.reply({ content: "This appeal is unavailable.", flags: MessageFlags.Ephemeral }); return;
+  }
+  const appealed = await db.markHoneypotEventAppealed(event.id);
+  if (!appealed) { await interaction.reply({ content: "You may submit at most one appeal every 24 hours, and not after release.", flags: MessageFlags.Ephemeral }); return; }
+  const config = await getGuildConfig(interaction.guild.id);
+  const channel = config?.log_channel_id ? await interaction.guild.channels.fetch(config.log_channel_id).catch(() => null) : null;
+  if (channel?.isTextBased()) {
+    const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require("discord.js");
+    await channel.send({ embeds: [new EmbedBuilder().setColor(0xf59e0b).setTitle("Honeypot Appeal").setDescription(`<@${event.user_id}> appealed honeypot event \`${event.id}\`.
+Reasons: ${(event.reason_codes || []).join(", ") || "none"}`)], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("axex_hp_release_" + event.id).setLabel("Release").setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId("axex_hp_keep_" + event.id).setLabel("Keep").setStyle(ButtonStyle.Secondary))], allowedMentions: { parse: [] } }).catch(() => {});
+  }
+  await interaction.reply({ content: "Your appeal was sent to the server moderators.", flags: MessageFlags.Ephemeral });
+}
+
+async function handleHoneypotAction(interaction, eventId, action) {
+  const db = require("../db/client");
+  const allowed = interaction.guild && await isAxexAdmin(interaction.guild.id, interaction.user.id, interaction.guild.ownerId);
+  if (!allowed) {
+    await interaction.reply({ content: "Only the server owner or an Axex administrator may manage honeypot actions.", flags: MessageFlags.Ephemeral });
+    return;
+  }
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const event = await db.getHoneypotEvent(eventId).catch(() => null);
+  if (!event || event.guild_id !== interaction.guild.id || event.released_at) {
+    await interaction.editReply("This honeypot event is stale or already released."); return;
+  }
+  if (action === "keep") {
+    await interaction.message?.edit({ components: (interaction.message.components || []).map((row) => ({ ...row, components: row.components?.map((button) => ({ ...button, disabled: true })) })) }).catch(() => {});
+    await interaction.editReply("Honeypot quarantine kept."); return;
+  }
+  const config = await getGuildConfig(interaction.guild.id);
+  const member = await interaction.guild.members.fetch(event.user_id).catch(() => null);
+  const failures = [];
+  try {
+    let portalOk = false;
+    try {
+      const response = await fetch(websiteUrl("/api/bot/honeypot-release"), { method: "POST", headers: { "Content-Type": "application/json", "x-api-key": getPortalApiKey() }, body: JSON.stringify({ guildId: interaction.guild.id, userId: event.user_id }), signal: AbortSignal.timeout(5000) });
+      portalOk = response.ok;
+      if (!portalOk) failures.push("portal reset returned " + response.status);
+    } catch (error) { failures.push("portal reset failed: " + error.message); }
+    if (!member) failures.push("the user has left the server");
+    else if (!config) failures.push("Axex configuration is unavailable");
+    else {
+      await member.roles.remove(config.quarantined_role_id).catch((error) => failures.push("remove Quarantined role failed: " + error.message));
+      const restore = Array.isArray(config.member_role_ids) && config.member_role_ids.length ? config.member_role_ids : [config.unverified_role_id].filter(Boolean);
+      if (!restore.length) failures.push("no stored roles or Unverified role available");
+      for (const roleId of restore) await member.roles.add(roleId).catch((error) => failures.push("restore role failed: " + error.message));
+    }
+    await db.markHoneypotEventReleased(event.id, interaction.user.id, "Released by administrator");
+    await interaction.message?.edit({ components: (interaction.message.components || []).map((row) => ({ ...row, components: row.components?.map((button) => ({ ...button, disabled: true })) })) }).catch(() => {});
+    await interaction.editReply("Honeypot quarantine released." + (failures.length ? " Completed with: " + failures.join("; ") : " The member must verify again."));
+  } catch (error) { await db.markHoneypotEventReleased(event.id, interaction.user.id).catch(() => {}); await interaction.editReply("Honeypot release completed with a warning: " + (error.message || "unknown error")); }
+}
+
 async function execute(interaction) {
+  const appeal = /^axex_hp_appeal_(\d+)$/.exec(interaction.customId || "");
+  if (interaction.isButton() && appeal) { await handleHoneypotAppeal(interaction, appeal[1]); return; }
+  const honeypot = /^(?:axex_hp_(release|keep))_(\d+)$/.exec(interaction.customId || "");
+  if (interaction.isButton() && honeypot) { await handleHoneypotAction(interaction, honeypot[2], honeypot[1]); return; }
   if (interaction.isStringSelectMenu() && /^vlog:[1-9][0-9]{7}$/.test(interaction.customId)) {
     await logSelectHandler.execute(interaction);
     return;
@@ -272,4 +336,4 @@ async function execute(interaction) {
   }
 }
 
-module.exports = { execute };
+module.exports = { execute, handleHoneypotAction, handleHoneypotAppeal };

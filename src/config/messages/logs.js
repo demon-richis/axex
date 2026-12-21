@@ -218,6 +218,13 @@ function verificationCaseComponents(state = {}, { disabled = false } = {}) {
       ),
     );
   }
+  const honeypotEventId = summary.honeypotEventId || state.honeypotEventId;
+  if (honeypotEventId && flags.honeypotShadow !== true && !summary.honeypotReleased) {
+    rows.push(new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId("axex_hp_release_" + honeypotEventId).setLabel("Release").setStyle(ButtonStyle.Success).setDisabled(Boolean(disabled)),
+      new ButtonBuilder().setCustomId("axex_hp_keep_" + honeypotEventId).setLabel("Keep").setStyle(ButtonStyle.Secondary).setDisabled(Boolean(disabled)),
+    ));
+  }
   return rows;
 }
 

@@ -206,6 +206,27 @@ CREATE INDEX IF NOT EXISTS verification_cases_open_idx
 CREATE INDEX IF NOT EXISTS verification_cases_user_idx
   ON verification_cases (guild_id, user_id, created_at DESC);
 
+CREATE TABLE IF NOT EXISTS honeypot_events (
+  id BIGSERIAL PRIMARY KEY,
+  guild_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  case_id TEXT,
+  reference_id TEXT NOT NULL UNIQUE,
+  score INTEGER NOT NULL DEFAULT 0,
+  band TEXT NOT NULL CHECK (band IN ('flag', 'act')),
+  sensitivity TEXT NOT NULL DEFAULT 'medium' CHECK (sensitivity IN ('low', 'medium', 'high')),
+  reasons JSONB NOT NULL DEFAULT '[]'::jsonb,
+  shadow BOOLEAN NOT NULL DEFAULT TRUE,
+  action_taken TEXT NOT NULL DEFAULT 'none' CHECK (action_taken IN ('none', 'flag', 'quarantine', 'kick', 'ban')),
+  would_have_acted TEXT CHECK (would_have_acted IS NULL OR would_have_acted IN ('flag', 'quarantine', 'kick', 'ban')),
+  released_at TIMESTAMPTZ,
+  released_by TEXT,
+  appeal_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS honeypot_events_guild_created_idx ON honeypot_events (guild_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS honeypot_events_guild_user_created_idx ON honeypot_events (guild_id, user_id, created_at DESC);
+
 CREATE INDEX IF NOT EXISTS verification_cases_menu_idx
   ON verification_cases (created_at)
   WHERE log_message_id IS NOT NULL;

@@ -10,7 +10,8 @@ module.exports = {
     `${E.help} __**Verification Help**__\n` +
     `${E.invisible} ${E.link} Open your verification link and sign in with **Discord**.\n` +
     `${E.invisible} ${E.verify} Complete the challenge, then come back here.\n` +
-    `-# ${E.invisible} ${E.cooldown} On cooldown? Wait until the retry time shown.`,
+    `-# ${E.invisible} ${E.cooldown} On cooldown? Wait until the retry time shown.\n` +
+    `${E.invisible} ${E.honeypot} Administrators: \`$honeypot stats\` or \`$honeypot recent\``,
   preparingVerification: () =>
     `${E.loading} Preparing your verification link...`,
   axexRepairUsage: () =>

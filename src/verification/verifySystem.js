@@ -120,6 +120,7 @@ async function quarantineUser(member, config, reason, options = {}) {
     await quarantineChannel
       .send({
         embeds: [embeds.quarantine.quarantineEmbed(member, reason)],
+        components: options.honeypotEventId ? [new (require("discord.js").ActionRowBuilder)().addComponents(new (require("discord.js").ButtonBuilder)().setCustomId("axex_hp_appeal_" + options.honeypotEventId).setLabel("Appeal").setStyle(require("discord.js").ButtonStyle.Secondary))] : [],
         allowedMentions: { parse: [] },
       })
       .catch((error) => {
