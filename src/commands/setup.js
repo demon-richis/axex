@@ -178,7 +178,7 @@ async function executeDeferred(interaction) {
   const earlyMemberTimeout = interaction.options.getInteger("member-timeout-minutes") ?? 0;
   const earlyReminder = interaction.options.getInteger("timeout-reminder-minutes") ?? 30;
   if (earlyMemberTimeout > 0 && earlyReminder >= earlyMemberTimeout) {
-    await interaction.editReply({ content: "The reminder must be sent before the member timeout." });
+    await interaction.editReply({ embeds: [embeds.setup.reminderTimingInvalid()] });
     return;
   }
 
@@ -228,7 +228,7 @@ async function executeDeferred(interaction) {
     timeoutReminderMinutes >= memberTimeoutMinutes
   ) {
     await interaction.editReply({
-      content: "The reminder must be sent before the member timeout.",
+      embeds: [embeds.setup.reminderTimingInvalid()],
     });
     return;
   }

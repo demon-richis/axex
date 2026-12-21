@@ -42,9 +42,29 @@ module.exports.repairResult = (result = {}) => base(0x00ff88, `${E.success} __**
 // returns EmbedBuilder
 module.exports.notConfigured = () => base(0xffa500, `${E.warning} __**Axex Is Not Configured**__\n${E.invisible} ${E.arrow} Run \`/setup\` first.`);
 // returns EmbedBuilder
+module.exports.newChannelPrompt = (channel) => base(
+  0xffa500,
+  E.warning + " __**New Channel Needs Axex Restrictions**__\n" +
+    E.invisible + " " + E.channel + " **Channel:** <#" + channel.id + ">\n" +
+    E.invisible + " " + E.scan + " **Type:** " + String.fromCharCode(96) + channel.type + String.fromCharCode(96) + "\n" +
+    E.invisible + " " + E.reminder + " Apply Axex's Unverified and Quarantined visibility rules or ignore this channel.",
+);
+
+// returns EmbedBuilder
+module.exports.reminderTimingInvalid = () => base(
+  0xffa500,
+  E.warning + " __**Reminder Timing Invalid**__\n" +
+    E.invisible + " " + E.reminder + " The verification reminder must be sent before the member timeout.",
+);
+
+// returns EmbedBuilder
 module.exports.channelPromptResult = (channel, action) => base(0x00ff88, `${E.success} __**Channel Updated**__\n${E.invisible} ${E.channel} <#${channel.id}> was ${action === "ignore" ? "added to the ignore list" : "restricted for Unverified and Quarantined members"}.`);
 // returns EmbedBuilder
-module.exports.channelPromptError = (error) => base(0xff0000, `${E.failed} __**Channel Update Failed**__\n${E.invisible} ${E.warning} ${error?.message || "Axex could not update this channel."}`);
+module.exports.channelPromptError = () => base(
+  0xff0000,
+  E.failed + " __**Channel Update Failed**__\n" +
+    E.invisible + " " + E.warning + " Axex could not update this channel. Check bot permissions and try again.",
+);
 // returns EmbedBuilder
 module.exports.channelPromptExpired = () => base(0x888888, `${E.timeout} __**Channel Prompt Expired**__\n${E.invisible} ${E.reminder} This prompt is older than 24 hours.\n${E.invisible} ${E.arrow} Admins can still use \`$ignore add\` or \`$repair\`.`);
 
@@ -488,7 +508,7 @@ module.exports.settings = (config = {}) =>
     0x5865f2,
     `${E.scan} __**AxeX Verification Settings**__\n` +
       `${E.invisible} ${E.success} **Attempts:** \`${config.max_attempts ?? 3}\` · **Cooldowns:** \`${config.cooldown_seconds ?? "180 / 10800"}\`\n` +
-      `${E.invisible} ${E.network} **VPN action:** \`${config.vpn_check_enabled === false ? "allow" : "block"}\` · **Honeypot:** \`${config.honeypot_enabled === false ? "flag" : "quarantine"}\`\n` +
+      `${E.invisible} ${E.vpn} **VPN action:** \`${config.vpn_check_enabled === false ? "allow" : "block"}\` · **Honeypot:** \`${config.honeypot_enabled === false ? "flag" : "quarantine"}\`\n` +
       `${E.invisible} ${E.honeypot} **Honeypot mode:** \`${config.honeypot_shadow === false ? "Enforcing" : "Shadow"} · sensitivity ${config.honeypot_sensitivity ?? "medium"}\`\n` +
       `${E.invisible} ${E.user} **New account:** \`${config.min_account_age ?? 7} days / ${config.new_account_action === "block" ? "block" : config.new_account_action === "strict" ? "raise_level" : "flag"}\`\n` +
       `${E.invisible} ${E.timeout} **Verify timeout:** \`${config.verify_timeout ?? 60}s\` · **Review:** \`${config.review_enabled ? "enabled" : "disabled"}\`\n` +

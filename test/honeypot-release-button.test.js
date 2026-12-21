@@ -69,10 +69,16 @@ function makeInteraction(options = {}) {
     isButton() { return true; },
     isStringSelectMenu() { return false; },
     async deferReply() {},
-    async editReply(payload) { edits.push({ content: typeof payload === "string" ? payload : payload.content }); },
-    async reply(payload) { edits.push(payload); },
+    async editReply(payload) { edits.push({ interactionReply: payload }); },
+    async reply(payload) { edits.push({ interactionReply: payload }); },
   };
   return { interaction, edits, roleChanges };
+}
+
+function replyDescription(edits) {
+  const payload = edits.map((edit) => edit.interactionReply).find(Boolean);
+  const embed = payload?.embeds?.[0];
+  return embed?.toJSON?.().description || embed?.data?.description || "";
 }
 
 function reset(options = {}) {
@@ -91,7 +97,8 @@ test("Release assigns only Unverified, then removes Quarantined, never member ro
   assert.deepEqual(roleChanges.map(([action, role]) => [action, role]), [["add", "unverified-role"], ["remove", "quarantine-role"]]);
   assert.equal(requests[0], "https://portal.invalid/api/bot/honeypot-release");
   assert.equal(state.released.length, 1);
-  assert.match(edits.find((edit) => edit.content)?.content, /must verify again/);
+  assert.match(replyDescription(edits), /must verify again/);
+  assert.ok(edits.filter((edit) => edit.interactionReply).every((edit) => Array.isArray(edit.interactionReply.embeds)));
   const embedEdit = edits.find((edit) => edit.embeds);
   const description = embedEdit.embeds[0].toJSON().description;
   assert.match(description, /Quarantined removed: Yes/);
@@ -106,7 +113,7 @@ test("missing Unverified leaves Quarantined in place and keeps the event active"
   await execute(interaction);
   assert.deepEqual(roleChanges, []);
   assert.deepEqual(state.released, []);
-  assert.match(edits.find((edit) => edit.content)?.content, /Unverified role is not configured/);
+  assert.match(replyDescription(edits), /Unverified role is not configured/);
 });
 
 test("Unverified assignment failure leaves Quarantined in place and keeps the event active", async () => {
@@ -114,7 +121,7 @@ test("Unverified assignment failure leaves Quarantined in place and keeps the ev
   await execute(interaction);
   assert.deepEqual(roleChanges.map(([action, role]) => [action, role]), [["add", "unverified-role"]]);
   assert.deepEqual(state.released, []);
-  assert.match(edits.find((edit) => edit.content)?.content, /could not assign Unverified/);
+  assert.match(replyDescription(edits), /could not assign the Unverified role/);
 });
 
 test("portal reset failure still releases Discord quarantine and warns in the log", async () => {
@@ -125,7 +132,7 @@ test("portal reset failure still releases Discord quarantine and warns in the lo
   assert.equal(state.released.length, 1);
   const embedEdit = edits.find((edit) => edit.embeds);
   assert.match(embedEdit.embeds[0].toJSON().description, /Portal reset: FAILED/);
-  assert.match(edits.find((edit) => edit.content)?.content, /portal reset failed/);
+  assert.match(replyDescription(edits), /portal reset failed/);
 });
 
 test("a departed user is marked released without Discord role work", async () => {
@@ -140,7 +147,7 @@ test("a departed user is marked released without Discord role work", async () =>
   assert.match(description, /Unverified assigned: N\/A \(user left the server\)/);
   assert.doesNotMatch(description, /Quarantined removed: Yes/);
   assert.doesNotMatch(description, /Unverified assigned: Yes/);
-  assert.match(edits.find((edit) => edit.content)?.content, /left the server/);
+  assert.match(replyDescription(edits), /left the server/);
 });
 
 test("appeal-generated Release uses the same safe handler", async () => {
@@ -156,7 +163,7 @@ test("non-admin cannot release", async () => {
   state.admins.clear();
   await execute(interaction);
   assert.deepEqual(roleChanges, []);
-  assert.match(edits[0].content, /Only the server owner or an Axex administrator/);
+  assert.match(replyDescription(edits), /Only the server owner or an Axex administrator/);
 });
 
 test.after(() => {

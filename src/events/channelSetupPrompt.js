@@ -2,13 +2,12 @@ const {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
-  EmbedBuilder,
   ChannelType,
   PermissionFlagsBits,
 } = require("discord.js");
 const { getGuildConfig, isIgnoredChannel } = require("../db/client");
 const { isAxexChannel, isIgnoredOrInIgnoredCategory, isSupportedGuildChannel } = require("../setup/restrictions");
-const E = require("../verification/emojis");
+const embeds = require("../config/messages");
 
 const editingChannels = new Set();
 const promptedAt = new Map();
@@ -41,9 +40,7 @@ async function promptChannel(channel, reason = "created", oldChannel = null) {
   const logChannel = channel.guild.channels.cache.get(config.log_channel_id);
   if (!logChannel?.send) return false;
   promptedAt.set(channel.id, Date.now());
-  const embed = new EmbedBuilder().setColor(0xffa500).setDescription(
-    `${E.warning} __**New Channel Needs Axex Restrictions**__\n${E.invisible} ${E.channel} **Channel:** <#${channel.id}>\n${E.invisible} ${E.scan} **Type:** \`${channel.type}\`\n${E.invisible} ${E.reminder} Apply Axex's Unverified and Quarantined visibility rules or ignore this channel.`,
-  );
+  const embed = embeds.setup.newChannelPrompt(channel);
   await logChannel.send({ embeds: [embed], components: [new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId(`axex_chan_setup_${channel.id}`).setLabel("Setup").setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId(`axex_chan_ignore_${channel.id}`).setLabel("Ignore").setStyle(ButtonStyle.Secondary),
