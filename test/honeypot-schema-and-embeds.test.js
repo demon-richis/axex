@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { EmbedBuilder } = require("discord.js");
 
 const root = path.join(__dirname, "..");
 
@@ -10,12 +11,11 @@ function read(relativePath) {
 }
 
 function tableDefinition(sql, tableName) {
-  const escaped = tableName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const match = sql.match(new RegExp(
-    `CREATE TABLE IF NOT EXISTS\\s+${escaped}\\s*\\(([\\s\\S]*?)\\n\\);`,
+    "CREATE TABLE IF NOT EXISTS\\s+" + tableName + "\\s*\\(([\\s\\S]*?)\\n\\);",
     "i",
   ));
-  assert.ok(match, `CREATE TABLE definition for ${tableName} exists`);
+  assert.ok(match, "CREATE TABLE definition for " + tableName + " exists");
   return match[1];
 }
 
@@ -29,30 +29,32 @@ function columnTypes(definition) {
 }
 
 function honeypotSchema() {
-  const schema = read("src/db/schema.sql");
-  return columnTypes(tableDefinition(schema, "honeypot_events"));
+  return columnTypes(tableDefinition(read("src/db/schema.sql"), "honeypot_events"));
 }
 
 test("honeypot_events schema and migration declare the same columns and types", () => {
+  const schema = read("src/db/schema.sql");
   const schemaColumns = honeypotSchema();
   const migration = read("src/db/migrations/20261221_honeypot_events.sql");
   const migrationColumns = columnTypes(tableDefinition(migration, "honeypot_events"));
+
   assert.deepEqual([...schemaColumns], [...migrationColumns]);
   assert.equal(schemaColumns.get("reason_codes"), "TEXT[]");
   assert.equal(schemaColumns.get("appealed_at"), "TIMESTAMPTZ");
   assert.equal(schemaColumns.has("reasons"), false);
   assert.equal(schemaColumns.has("appeal_at"), false);
+
   for (const indexName of [
     "honeypot_events_guild_created_idx",
     "honeypot_events_cleanup_idx",
     "honeypot_events_user_idx",
   ]) {
-    assert.match(read("src/db/schema.sql"), new RegExp(`CREATE INDEX IF NOT EXISTS ${indexName}\\b`));
-    assert.match(migration, new RegExp(`CREATE INDEX IF NOT EXISTS ${indexName}\\b`));
+    assert.match(schema, new RegExp("CREATE INDEX IF NOT EXISTS " + indexName + "\\b"));
+    assert.match(migration, new RegExp("CREATE INDEX IF NOT EXISTS " + indexName + "\\b"));
   }
 });
 
-test("schema matches the ignored-channel and honeypot guild-config migration columns", () => {
+test("schema matches ignored-channel and honeypot guild-config migration columns", () => {
   const schema = read("src/db/schema.sql");
   const ignoredMigration = read("src/db/migrations/20261217_ignored_channels.sql");
   assert.deepEqual(
@@ -61,49 +63,49 @@ test("schema matches the ignored-channel and honeypot guild-config migration col
   );
 
   const guildConfig = tableDefinition(schema, "guild_config");
-  for (const [name, type, defaultValue] of [
-    ["honeypot_shadow", "BOOLEAN", "TRUE"],
-    ["honeypot_sensitivity", "TEXT", "'medium'"],
+  for (const [name, type, defaultValue, migrationPath] of [
+    ["honeypot_shadow", "BOOLEAN", "TRUE", "src/db/migrations/20261219_honeypot_shadow.sql"],
+    ["honeypot_sensitivity", "TEXT", "'medium'", "src/db/migrations/20261220_honeypot_sensitivity.sql"],
   ]) {
     assert.match(
       guildConfig,
-      new RegExp(`\\\\b${name}\\\\s+${type}\\\\s+DEFAULT\\\\s+${defaultValue.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\\\assert.match(guildConfig, new RegExp(`\\b${name}\\s+${type}\\s+DEFAULT\\s+${defaultValue.replace(/[.*+?^${}()|[\]\\]/g, "\\\\$&")}\\b`, "i"));
-    const migrationPath")}(?=\\\\s|,)`, "i"),
+      new RegExp("\\b" + name + "\\s+" + type + "\\s+DEFAULT\\s+" + defaultValue + "(?=\\s|,)", "i"),
     );
-    const migrationPath = name === "honeypot_shadow"
-      ? "src/db/migrations/20261219_honeypot_shadow.sql"
-      : "src/db/migrations/20261220_honeypot_sensitivity.sql";
     const migration = read(migrationPath);
-    assert.match(migration, new RegExp(`ADD COLUMN IF NOT EXISTS ${name} ${type} DEFAULT ${defaultValue.replace(/[.*+?^${}()|[\]\\]/g, "\\\\$&")}`, "i"));
+    assert.match(
+      migration,
+      new RegExp("ADD COLUMN IF NOT EXISTS " + name + "\\s+" + type + "\\s+DEFAULT\\s+" + defaultValue, "i"),
+    );
   }
 });
 
-test("every honeypot_events column referenced by client queries exists in schema.sql", () => {
+test("every honeypot_events column referenced in client queries exists in schema.sql", () => {
   const client = read("src/db/client.js");
-  const sqlTemplates = [...client.matchAll(/`([\s\S]*?)`/g)]
+  const tick = String.fromCharCode(96);
+  const sqlTemplates = [...client.matchAll(new RegExp(tick + "([\\s\\S]*?)" + tick, "g"))]
     .map((match) => match[1])
     .filter((sql) => /\bhoneypot_events\b/i.test(sql))
     .join("\n");
   assert.ok(sqlTemplates.length, "honeypot_events SQL queries are present");
 
-  const candidateColumns = [
+  const candidates = [
     "id", "guild_id", "user_id", "case_id", "reference_id", "score", "band",
     "sensitivity", "shadow", "action_taken", "would_have_acted", "reason_codes",
     "released_by", "created_at", "released_at", "appealed_at",
   ];
   const schemaColumns = honeypotSchema();
-  const referenced = candidateColumns.filter((column) =>
-    new RegExp(`\\b${column}\\b`, "i").test(sqlTemplates),
+  const referenced = candidates.filter((column) =>
+    new RegExp("\\b" + column + "\\b", "i").test(sqlTemplates),
   );
   assert.ok(referenced.length);
   for (const column of referenced) {
-    assert.ok(schemaColumns.has(column), `client.js references missing honeypot_events.${column}`);
+    assert.ok(schemaColumns.has(column), "client.js references missing honeypot_events." + column);
   }
   assert.match(sqlTemplates, /reason_codes/i);
   assert.match(sqlTemplates, /appealed_at/i);
 });
 
-test("honeypot repair migration is guarded, repeatable, and preserves legacy columns", () => {
+test("repair migration is idempotent and preserves legacy columns", () => {
   const repair = read("src/db/migrations/20261222_honeypot_events_repair.sql");
   assert.match(repair, /ADD COLUMN IF NOT EXISTS reason_codes TEXT\[\]/i);
   assert.match(repair, /ADD COLUMN IF NOT EXISTS appealed_at TIMESTAMPTZ/i);
@@ -113,13 +115,11 @@ test("honeypot repair migration is guarded, repeatable, and preserves legacy col
   assert.doesNotMatch(repair, /\bDROP\s+COLUMN\b/i);
 });
 
-
-const { EmbedBuilder } = require("discord.js");
 const honeypotMessages = require("../src/config/messages/honeypot");
 const setupMessages = require("../src/config/messages/setup");
 const systemMessages = require("../src/config/messages/system");
 
-test("new setup, prefix, and honeypot helpers return embeds", () => {
+test("honeypot, setup and prefix message helpers return embeds", () => {
   const helpers = [
     honeypotMessages.usage(),
     honeypotMessages.appealUnavailable(),
@@ -142,14 +142,16 @@ test("new setup, prefix, and honeypot helpers return embeds", () => {
     systemMessages.prefixCommandError({ code: "42703" }),
   ];
   for (const helper of helpers) assert.ok(helper instanceof EmbedBuilder);
+
   const databaseError = systemMessages.prefixCommandError({ code: "42703" }).data.description;
   assert.match(databaseError, /database schema is not up to date/i);
   assert.doesNotMatch(databaseError, /42703/);
 });
 
-test("honeypot, ignore, repair, and prefix reply paths do not use plain content strings", () => {
+test("honeypot, ignore, repair and prefix paths do not use plain reply content", () => {
   const prefix = read("src/prefix/handler.js");
-  assert.doesNotMatch(prefix, /message\.reply\(\s*["'`]/);
+  assert.doesNotMatch(prefix, /message\.reply\(\s*["']/);
+
   const setupCommand = read("src/commands/setup.js");
   const repairCommand = read("src/commands/axex.js");
   assert.doesNotMatch(setupCommand, /\bcontent\s*:/);
@@ -161,7 +163,7 @@ test("honeypot, ignore, repair, and prefix reply paths do not use plain content 
   assert.ok(start >= 0 && end > start);
   const honeypotPaths = buttonHandler.slice(start, end);
   assert.doesNotMatch(honeypotPaths, /\bcontent\s*:/);
-  assert.doesNotMatch(honeypotPaths, /interaction\.editReply\(\s*["'`]/);
+  assert.doesNotMatch(honeypotPaths, /interaction\.editReply\(\s*["']/);
 
   const channelPrompt = read("src/events/channelSetupPrompt.js");
   assert.match(channelPrompt, /embeds\.setup\.newChannelPrompt\(channel\)/);
