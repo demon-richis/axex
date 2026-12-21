@@ -44,14 +44,7 @@ async function updateHoneypotReleaseEmbed(message, details) {
   if (!message?.embeds?.[0]) return;
   const { EmbedBuilder } = require("discord.js");
   const existing = message.embeds[0].description || "";
-  const lines = [
-    "**Honeypot Release**",
-    `Released by: <@${details.moderatorId}>`,
-    `Quarantined removed: ${details.quarantinedRemoved ? "Yes" : "No"}`,
-    `Unverified assigned: ${details.unverifiedAssigned ? "Yes" : "No"}`,
-    `Portal reset: ${details.portalReset ? "OK" : "FAILED — the user may remain locked until the cooldown or lock expires"}`,
-    "User must verify again",
-  ];
+  const lines = embeds.honeypot.releaseLines(details);
   await message.edit({
     embeds: [EmbedBuilder.from(message.embeds[0]).setDescription(`${existing}\n\n${lines.join("\n")}`)],
   }).catch(() => {});
@@ -93,8 +86,7 @@ async function handleHoneypotAction(interaction, eventId, action) {
     await db.markHoneypotEventReleased(event.id, interaction.user.id, "Released by administrator");
     await updateHoneypotReleaseEmbed(message, {
       moderatorId: interaction.user.id,
-      quarantinedRemoved: true,
-      unverifiedAssigned: true,
+      rolesChanged: false,
       portalReset,
     });
     await disableHoneypotButtons(message);
@@ -139,8 +131,7 @@ async function handleHoneypotAction(interaction, eventId, action) {
   await db.markHoneypotEventReleased(event.id, interaction.user.id, "Released by administrator");
   await updateHoneypotReleaseEmbed(message, {
     moderatorId: interaction.user.id,
-    quarantinedRemoved: true,
-    unverifiedAssigned: true,
+    rolesChanged: true,
     portalReset,
   });
   await disableHoneypotButtons(message);

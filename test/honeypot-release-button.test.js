@@ -93,8 +93,11 @@ test("Release assigns only Unverified, then removes Quarantined, never member ro
   assert.equal(state.released.length, 1);
   assert.match(edits.find((edit) => edit.content)?.content, /must verify again/);
   const embedEdit = edits.find((edit) => edit.embeds);
-  assert.match(embedEdit.embeds[0].toJSON().description, /Unverified assigned: Yes/);
-  assert.match(embedEdit.embeds[0].toJSON().description, /Portal reset: OK/);
+  const description = embedEdit.embeds[0].toJSON().description;
+  assert.match(description, /Quarantined removed: Yes/);
+  assert.match(description, /Unverified assigned: Yes/);
+  assert.match(description, /Portal reset: OK/);
+  assert.doesNotMatch(description, /Previous roles are not restored/);
 });
 
 test("missing Unverified leaves Quarantined in place and keeps the event active", async () => {
@@ -131,6 +134,12 @@ test("a departed user is marked released without Discord role work", async () =>
   await execute(interaction);
   assert.deepEqual(roleChanges, []);
   assert.equal(state.released.length, 1);
+  const embedEdit = edits.find((edit) => edit.embeds);
+  const description = embedEdit.embeds[0].toJSON().description;
+  assert.match(description, /Quarantined removed: N\/A \(user left the server\)/);
+  assert.match(description, /Unverified assigned: N\/A \(user left the server\)/);
+  assert.doesNotMatch(description, /Quarantined removed: Yes/);
+  assert.doesNotMatch(description, /Unverified assigned: Yes/);
   assert.match(edits.find((edit) => edit.content)?.content, /left the server/);
 });
 
