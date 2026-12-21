@@ -11,7 +11,7 @@ module.exports = {
     `${E.invisible} ${E.link} Open your verification link and sign in with **Discord**.\n` +
     `${E.invisible} ${E.verify} Complete the challenge, then come back here.\n` +
     `-# ${E.invisible} ${E.cooldown} On cooldown? Wait until the retry time shown.\n` +
-    `${E.invisible} ${E.help} Administrators: use \`$help\` to browse all commands.`,
+    `${E.invisible} ${E.help} Administrators: use \`$help\` or \`/help\` to browse all commands.`,
   preparingVerification: () =>
     `${E.loading} Preparing your verification link...`,
   axexRepairUsage: () =>

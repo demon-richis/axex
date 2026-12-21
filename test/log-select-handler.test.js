@@ -70,7 +70,7 @@ test("select handler rejects interactions outside a guild", async () => {
   assert.equal(sectionCalls.length, 0);
 });
 
-test("select handler rejects members without Manage Server", async () => {
+test("select handler rejects users who are not the owner or an Axex administrator", async () => {
   const { interaction, replies } = makeInteraction({
     memberPermissions: { has: () => false },
     guild: { id: "guild-1", ownerId: "123456789012345678" },
@@ -81,7 +81,7 @@ test("select handler rejects members without Manage Server", async () => {
 
   assert.equal(replies.length, 1);
   assert.equal(replies[0].flags, MessageFlags.Ephemeral);
-  assert.match(replies[0].embeds[0].data.description, /Manage Server/i);
+  assert.match(replies[0].embeds[0].data.description, /Axex administrator/i);
   assert.equal(sectionCalls.length, 0);
 });
 

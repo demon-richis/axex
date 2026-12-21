@@ -27,7 +27,8 @@ function definitionsFor(entry) {
 function optionLines(option, depth = 0) {
   const indent = "  ".repeat(depth);
   const kind = typeName(option.type);
-  const required = option.required ? "required" : "optional";
+  const required = [1, 2].includes(option.type) ? "" : (option.required ? "required" : "optional");
+  const requirementLabel = required ? ", " + required : "";
   const choices = option.choices?.length
     ? " · choices: " + option.choices.map((choice) => choice.value).join(", ")
     : "";
@@ -36,7 +37,7 @@ function optionLines(option, depth = 0) {
     : option.type === 3 && (option.min_length != null || option.max_length != null)
       ? " · length: " + (option.min_length ?? "—") + " to " + (option.max_length ?? "—")
       : "";
-  const lines = [E.invisible + " " + indent + E.arrow + " " + option.name + " (" + kind + ", " + required + ")" + bounds + choices];
+  const lines = [E.invisible + " " + indent + E.arrow + " " + option.name + " (" + kind + requirementLabel + ")" + bounds + choices];
   for (const child of option.options || []) lines.push(...optionLines(child, depth + 1));
   return lines;
 }
@@ -49,10 +50,10 @@ function permissionLabel(entry) {
   return "Server owner or Axex administrator";
 }
 
-async function visibleEntries(guild, user, member, permissionCheck = canRun) {
+async function visibleEntries(guild, user, member, permissionCheck = canRun, memberPermissions = null) {
   const result = [];
   for (const entry of registry) {
-    if (await permissionCheck(entry, guild, user, { member })) result.push(entry);
+    if (await permissionCheck(entry, guild, user, { member, memberPermissions })) result.push(entry);
   }
   return result;
 }
@@ -80,13 +81,24 @@ function categoryLines(entries, category) {
   );
 }
 
+function slashCommandLabel(entry) {
+  if (!entry.slashName) return "No slash equivalent (prefix-only)";
+  if (entry.slashGroup) return "/" + entry.slashName + " " + entry.slashGroup + " <subcommand>";
+  if (entry.slashSubcommand) return "/" + entry.slashName + " " + entry.slashSubcommand;
+  if (entry.prefixSubcommands?.length) return "/" + entry.slashName + " <subcommand>";
+  return "/" + entry.slashName;
+}
+
 function detailLines(entry) {
   const lines = [
     E.invisible + " " + entry.summary,
+    E.invisible + " **Slash:** " + slashCommandLabel(entry),
     E.invisible + " **Aliases:** " + (entry.aliases.length ? entry.aliases.map((alias) => "$" + alias).join(", ") : "None"),
     E.invisible + " **Permission:** " + permissionLabel(entry),
     E.invisible + " **Private result:** " + (entry.privateOutput
-      ? (entry.publicSubcommands?.length ? "DM for all except: " + entry.publicSubcommands.join(", ") : "Sent by DM")
+      ? (entry.publicSubcommands?.length
+        ? "DM for all except: " + entry.publicSubcommands.join(", ") + " (public in configured log channel)"
+        : "Sent by DM (public in configured log channel)")
       : "Public in the channel"),
     E.invisible + " __**Usage**__",
     ...entry.usage.map((usage) => E.invisible + " " + E.arrow + " " + usage),
@@ -111,7 +123,13 @@ function detailLines(entry) {
 }
 
 async function payloadFor(interaction, commandName = null, categoryName = null, permissionCheck = canRun) {
-  const entries = await visibleEntries(interaction.guild, interaction.user, interaction.member, permissionCheck);
+  const entries = await visibleEntries(
+    interaction.guild,
+    interaction.user,
+    interaction.member,
+    permissionCheck,
+    interaction.memberPermissions,
+  );
   if (commandName) {
     const entry = resolveCommand(commandName);
     if (!entry || !entries.some((candidate) => candidate.name === entry.name)) {
@@ -159,5 +177,6 @@ module.exports = {
   detailLines,
   optionLines,
   permissionLabel,
+  slashCommandLabel,
   typeName,
 };

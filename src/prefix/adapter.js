@@ -2,7 +2,12 @@ const embeds = require("../config/messages");
 const { getGuildConfig } = require("../db/client");
 
 function normalizePayload(payload, { dropFlags = false } = {}) {
-  if (typeof payload === "string") return { embeds: [embeds.prefix.text(payload)] };
+  if (typeof payload === "string") {
+    return {
+      embeds: [embeds.prefix.text(payload)],
+      ...(dropFlags ? { allowedMentions: { parse: [] } } : {}),
+    };
+  }
   if (!payload || typeof payload !== "object") return payload;
   const normalized = { ...payload };
   if (typeof normalized.content === "string" && normalized.content.length) {

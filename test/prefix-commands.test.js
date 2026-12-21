@@ -177,6 +177,7 @@ test("permissions preserve owner, Axex administrator, and Manage Server gates", 
   assert.equal(await canRun(axexAdmin, guild, member, { member: { permissions: { has: () => true } }, isAxexAdmin: async () => true }), true);
   assert.equal(await canRun(manageGuildOnly, guild, member, { member: { permissions: { has: () => false } } }), false);
   assert.equal(await canRun(manageGuildOnly, guild, member, { member: { permissions: { has: (flag) => flag === PermissionFlagsBits.ManageGuild } } }), true);
+  assert.equal(await canRun(manageGuildOnly, guild, member, { memberPermissions: { has: (flag) => flag === PermissionFlagsBits.ManageGuild } }), true);
 });
 
 test("prefix commands are blocked in DMs and bot/webhook messages are ignored", async () => {
@@ -241,7 +242,7 @@ test("private output policy routes only the requested result types to DMs", () =
   assert.equal(prefixHandler.isPrivateOutput(resolveCommand("honeypot"), "stats"), false);
 });
 
-function prefixInteractionContext({ dmFails = false, logChannel = false } = {}) {
+function prefixInteractionContext({ dmFails = false, logChannel = false, entry = resolveCommand("settings") } = {}) {
   const dms = [];
   const channelReplies = [];
   const message = {
@@ -261,7 +262,7 @@ function prefixInteractionContext({ dmFails = false, logChannel = false } = {}) 
   const interaction = prefixAdapter.createPrefixInteraction({
     message,
     client: fakeClient(),
-    entry: resolveCommand("settings"),
+    entry,
     parsed: { values: {}, subcommand: null, subcommandGroup: null },
     privateOutput: true,
     getGuildConfigFn: async () => ({ log_channel_id: logChannel ? "log-channel" : "configured-log" }),
@@ -327,6 +328,10 @@ test("help overview and detail are generated from registry and shared command de
   assert.match(detailText, /Aliases:/);
   assert.match(detailText, /Examples/);
   assert.match(detailText, /Permission:/);
+  assert.match(detailText, /Slash: \/setup/);
+  const prefixOnlyDetail = await help.payloadFor(interaction, "ign", null, async () => true);
+  assert.match(prefixOnlyDetail.embeds[0].data.description, /prefix-only/);
+  assert.match(prefixOnlyDetail.embeds[0].data.description, /channel \(channel, required\)/);
 
   const hidden = await help.payloadFor({ guild: { id: "g", ownerId: "owner" }, user: { id: USER_ID }, member: {} }, "admin", null, async (entry) => entry.permission !== "owner");
   assert.match(hidden.embeds[0].data.description, /Command Not Found/);
@@ -389,4 +394,30 @@ test("help category selector is restricted to the user who opened it", async () 
   assert.equal(replies.length, 1);
   assert.ok(replies[0].embeds?.length);
   assert.match(replies[0].embeds[0].data.description, /Help Menu Restricted/);
+});
+
+
+test("private verification-log menus receive guild-scoped DM custom IDs", async () => {
+  const context = prefixInteractionContext({ entry: resolveCommand("vlog") });
+  const component = {
+    data: { custom_id: "vlog:74633148" },
+    setCustomId(value) { this.data.custom_id = value; },
+  };
+  await context.interaction.editReply({ components: [{ components: [component] }] });
+  assert.equal(context.dms.length, 1);
+  assert.equal(component.data.custom_id, "vlogdm:guild-1:74633148");
+  assert.equal(context.channelReplies.length, 1);
+  assert.match(context.channelReplies[0].embeds[0].data.description, /Sent to Your DMs/);
+});
+
+test("verification-log menu IDs remain guild-scoped when using the log-channel exception", async () => {
+  const context = prefixInteractionContext({ logChannel: true, entry: resolveCommand("vlog") });
+  const component = {
+    data: { custom_id: "vlog:74633148" },
+    setCustomId(value) { this.data.custom_id = value; },
+  };
+  await context.interaction.editReply({ components: [{ components: [component] }] });
+  assert.equal(context.dms.length, 0);
+  assert.equal(context.channelReplies.length, 1);
+  assert.equal(component.data.custom_id, "vlog:74633148");
 });

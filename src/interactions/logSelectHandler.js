@@ -36,7 +36,7 @@ async function execute(interaction) {
     return;
   }
   if (!(await isAxexAdmin(guildId, interaction.user.id, guild.ownerId))) {
-    await interaction.reply({ embeds: [prefixMessages.text("You need Manage Server permission and Axex administrator access to view this verification log.")], flags: MessageFlags.Ephemeral });
+    await interaction.reply({ embeds: [prefixMessages.text("Only the server owner or an Axex administrator may view this verification log.")], flags: MessageFlags.Ephemeral });
     return;
   }
 

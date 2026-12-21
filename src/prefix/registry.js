@@ -131,7 +131,8 @@ async function canRun(entry, guild, user, options = {}) {
   if (user.id === guild.ownerId) return true;
   if (entry.permissionMode === "manageGuild" || entry.permissionMode === "manageGuildAndAdmin") {
     const { PermissionFlagsBits } = require("discord.js");
-    const canManage = Boolean(options.member?.permissions?.has?.(PermissionFlagsBits.ManageGuild) ||
+    const canManage = Boolean(options.memberPermissions?.has?.(PermissionFlagsBits.ManageGuild) ||
+      options.member?.permissions?.has?.(PermissionFlagsBits.ManageGuild) ||
       user?.permissions?.has?.(PermissionFlagsBits.ManageGuild));
     if (!canManage) return false;
     if (entry.permissionMode === "manageGuild") return true;
