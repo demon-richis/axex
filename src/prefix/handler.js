@@ -1,103 +1,183 @@
-const { MessageFlags } = require("discord.js");
-const {
-  addIgnoredChannel,
-  removeIgnoredChannel,
-  listIgnoredChannels,
-  getGuildConfig,
-  getHoneypotStats,
-  getRecentHoneypotEvents,
-} = require("../db/client");
-const { isAxexAdmin } = require("../utils/axexAdmin");
-const { autoSetup, preflight, SetupError } = require("../setup/autoSetup");
 const embeds = require("../config/messages");
+const prefixMessages = require("../config/messages/prefix");
+const { registry, resolveCommand, canRun } = require("./registry");
+const { PrefixArgumentError, parsePrefixArguments } = require("./parser");
+const { createPrefixInteraction } = require("./adapter");
+const commandHandlers = require("../commands/handlers");
+const legacy = require("./legacy");
 
 const PREFIX = "$";
+const WINDOW_MS = 10_000;
+const MAX_COMMANDS = 5;
+const HEAVY_COOLDOWN_MS = 2_000;
+const rateState = new Map();
 
 function parsePrefixMessage(content, botUserId) {
-  const mention = botUserId ? new RegExp(`^<@!?${botUserId}>\\s*`, "i") : null;
-  if (mention?.test(content)) {
-    const body = content.replace(mention, "").trim();
-    return { matched: true, command: body.split(/\s+/)[0]?.toLowerCase() || "", args: body.split(/\s+/).slice(1).filter(Boolean), mention: true };
+  const source = String(content || "");
+  const mention = botUserId ? new RegExp("^<@!?" + botUserId + ">\\s*", "i") : null;
+  if (mention?.test(source)) {
+    const body = source.replace(mention, "").trim();
+    const match = /^(\S+)(?:\s+([\s\S]*))?$/.exec(body);
+    return {
+      matched: true, command: match?.[1]?.toLowerCase() || "",
+      argumentString: match?.[2] || "", args: body.split(/\s+/).slice(1).filter(Boolean), mention: true,
+    };
   }
-  if (!content.startsWith(PREFIX)) return { matched: false, command: "", args: [], mention: false };
-  const body = content.slice(PREFIX.length).trim();
-  return { matched: true, command: body.split(/\s+/)[0]?.toLowerCase() || "", args: body.split(/\s+/).slice(1).filter(Boolean), mention: false };
+  if (!source.startsWith(PREFIX)) return { matched: false, command: "", argumentString: "", args: [], mention: false };
+  const body = source.slice(PREFIX.length).trim();
+  const match = /^(\S+)(?:\s+([\s\S]*))?$/.exec(body);
+  return {
+    matched: true, command: match?.[1]?.toLowerCase() || "",
+    argumentString: match?.[2] || "", args: body.split(/\s+/).slice(1).filter(Boolean), mention: false,
+  };
 }
 
-function ownerOrAdmin(message) {
-  return isAxexAdmin(message.guild.id, message.author.id, message.guild.ownerId);
+function editDistance(left, right) {
+  const a = String(left).toLowerCase();
+  const b = String(right).toLowerCase();
+  const row = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i += 1) {
+    let previous = row[0];
+    row[0] = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      const old = row[j];
+      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, previous + (a[i - 1] === b[j - 1] ? 0 : 1));
+      previous = old;
+    }
+  }
+  return row[b.length];
 }
 
-async function execute(message, client) {
-  if (!message.guild || message.author?.bot) return;
-  const parsed = parsePrefixMessage(message.content || "", client.user?.id);
-  if (!parsed.matched) return;
-  if (!parsed.command) {
-    await message.reply({ embeds: [embeds.setup.prefixHelp()] }).catch(() => {});
-    return;
+function findSuggestion(query, entries = registry) {
+  const candidates = entries.flatMap((entry) => [entry.name, ...entry.aliases].map((alias) => ({ alias, entry })));
+  const ranked = candidates
+    .map((candidate) => ({ ...candidate, distance: editDistance(query, candidate.alias) }))
+    .filter((candidate) => candidate.distance <= 2)
+    .sort((a, b) => a.distance - b.distance || a.alias.localeCompare(b.alias));
+  return ranked[0]?.entry.name || null;
+}
+
+function isPrivateOutput(entry, subcommand) {
+  return Boolean(entry.privateOutput && !entry.publicSubcommands?.includes(subcommand));
+}
+
+function checkRateLimit(message, entry, now = Date.now()) {
+  const key = message.author.id;
+  const state = rateState.get(key) || { timestamps: [], lastHeavy: 0, blockedUntil: 0 };
+  if (state.blockedUntil > now) return { allowed: false, notify: false };
+  state.timestamps = state.timestamps.filter((time) => now - time < WINDOW_MS);
+
+  if (state.timestamps.length >= MAX_COMMANDS) {
+    state.blockedUntil = (state.timestamps[0] || now) + WINDOW_MS;
+    rateState.set(key, state);
+    return { allowed: false, notify: true };
   }
-  if (!(await ownerOrAdmin(message))) {
-    await message.reply({ embeds: [embeds.setup.permissionDenied()] }).catch(() => {});
-    return;
+  if (entry.heavy && state.lastHeavy && now - state.lastHeavy < HEAVY_COOLDOWN_MS) {
+    state.blockedUntil = state.lastHeavy + HEAVY_COOLDOWN_MS;
+    rateState.set(key, state);
+    return { allowed: false, notify: true };
   }
-  if (parsed.command === "honeypot") {
-    const subcommand = parsed.args[0];
-    if (subcommand === "stats") {
-      const row = await getHoneypotStats(message.guild.id);
-      const config = await getGuildConfig(message.guild.id);
-      await message.reply({ embeds: [embeds.honeypot.stats(row, config)] }).catch(() => {});
+
+  state.timestamps.push(now);
+  if (entry.heavy) state.lastHeavy = now;
+  rateState.set(key, state);
+  return { allowed: true, notify: false };
+}
+
+function createPrefixHandler(options = {}) {
+  const permissionCheck = options.permissionCheck || canRun;
+  const dispatch = options.dispatch || defaultDispatch;
+
+  return async function execute(message, client) {
+    if (!message || message.author?.bot || message.webhookId) return;
+    const parsedMessage = parsePrefixMessage(message.content || "", client.user?.id);
+    if (!parsedMessage.matched) return;
+
+    const entry = parsedMessage.command ? resolveCommand(parsedMessage.command) : null;
+    if (!message.guild) {
+      if (parsedMessage.mention && !parsedMessage.command) {
+        await message.reply({ embeds: [embeds.setup.prefixHelp()] }).catch(() => {});
+      } else if (entry) {
+        await message.reply({ embeds: [prefixMessages.guildOnly()] }).catch(() => {});
+      } else if (parsedMessage.mention && parsedMessage.command) {
+        const suggestion = findSuggestion(parsedMessage.command);
+        await message.reply({ embeds: [prefixMessages.unknownCommand(parsedMessage.command, suggestion)] }).catch(() => {});
+      }
       return;
     }
-    if (subcommand === "recent") {
-      const rows = await getRecentHoneypotEvents(message.guild.id, 10);
-      await message.reply({ embeds: [embeds.honeypot.recent(rows)] }).catch(() => {});
+    if (!parsedMessage.command) {
+      await message.reply({ embeds: [embeds.setup.prefixHelp()] }).catch(() => {});
       return;
     }
-    await message.reply({ embeds: [embeds.honeypot.usage()] }).catch(() => {});
-    return;
-  }
-  if (parsed.command === "ignore") {
-    const action = parsed.args[0];
-    if (action === "list") {
-      const rows = await listIgnoredChannels(message.guild.id);
-      await message.reply({ embeds: [embeds.setup.ignoreList(rows)] }).catch(() => {});
+
+    if (!entry) {
+      if (parsedMessage.mention) {
+        const suggestion = findSuggestion(parsedMessage.command);
+        await message.reply({ embeds: [prefixMessages.unknownCommand(parsedMessage.command, suggestion)] }).catch(() => {});
+      }
       return;
     }
-    const channel = message.mentions.channels.first();
-    if (!channel || !["add", "remove"].includes(action)) {
-      await message.reply({ embeds: [embeds.setup.prefixUsage()] }).catch(() => {});
+
+    const allowed = await permissionCheck(entry, message.guild, message.author, { member: message.member });
+    if (!allowed) {
+      await message.reply({ embeds: [prefixMessages.permissionDenied()] }).catch(() => {});
       return;
     }
-    const changed = action === "add"
-      ? await addIgnoredChannel(message.guild.id, channel.id, message.author.id)
-      : await removeIgnoredChannel(message.guild.id, channel.id);
-    await message.reply({ embeds: [embeds.setup.ignoreResult(action, channel, changed)] }).catch(() => {});
-    return;
-  }
-  if (parsed.command === "repair") {
-    const config = await getGuildConfig(message.guild.id);
-    if (!config?.setup_done) {
-      await message.reply({ embeds: [embeds.setup.notConfigured()] }).catch(() => {});
+
+    const limit = checkRateLimit(message, entry, options.now?.() ?? Date.now());
+    if (!limit.allowed) {
+      if (limit.notify) await message.reply({ embeds: [prefixMessages.cooldown()] }).catch(() => {});
       return;
     }
+
+    let parsed;
     try {
-      await preflight(message.guild);
-      const result = await autoSetup(message.guild, {
-        strategy: "use-existing",
-        memberRoleIds: config.member_role_ids || [],
-        minAge: config.min_account_age,
-        raidThreshold: config.raid_threshold,
-        raidAge: config.raid_age,
-        raidTiming: config.raid_timing,
-        honeypot: config.honeypot_enabled,
-        vpnCheck: config.vpn_check_enabled,
-      });
-      await message.reply({ embeds: [embeds.setup.repairResult(result)] }).catch(() => {});
+      parsed = await parsePrefixArguments(entry, parsedMessage.argumentString, message, client);
     } catch (error) {
-      const setupError = error instanceof SetupError ? error : new SetupError([], [error.message || "Repair failed"]);
-      await message.reply({ embeds: [embeds.setup.failure(setupError.completed, [...setupError.failed, "Run $repair again after fixing the issue."])] }).catch(() => {});
+      if (error instanceof PrefixArgumentError || error?.name === "PrefixArgumentError") {
+        await message.reply({ embeds: [prefixMessages.usageError(entry, error.message)] }).catch(() => {});
+        return;
+      }
+      throw error;
     }
-  }
+
+    try {
+      await dispatch(entry, message, client, parsed);
+    } catch (error) {
+      console.error("[Prefix] Command failed:", error?.code || error?.name || "unknown");
+      await message.reply({ embeds: [embeds.system.prefixCommandError(error)] }).catch(() => {});
+    }
+  };
 }
 
-module.exports = { PREFIX, parsePrefixMessage, execute };
+async function defaultDispatch(entry, message, client, parsed) {
+  const interaction = createPrefixInteraction({
+    message,
+    client,
+    entry,
+    parsed,
+    privateOutput: isPrivateOutput(entry, parsed.subcommand),
+  });
+  if (entry.handlerKey === "legacy" || entry.handlerKey === "legacyRepair") {
+    await legacy.execute(entry, interaction);
+    return;
+  }
+  const handler = commandHandlers[entry.handlerKey];
+  if (!handler?.execute) throw new Error("Prefix command handler is not registered.");
+  await handler.execute(interaction);
+}
+
+const execute = createPrefixHandler();
+
+module.exports = {
+  PREFIX,
+  parsePrefixMessage,
+  editDistance,
+  findSuggestion,
+  isPrivateOutput,
+  checkRateLimit,
+  createPrefixHandler,
+  defaultDispatch,
+  rateState,
+  execute,
+};

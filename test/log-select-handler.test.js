@@ -66,7 +66,7 @@ test("select handler rejects interactions outside a guild", async () => {
 
   assert.equal(replies.length, 1);
   assert.equal(replies[0].flags, MessageFlags.Ephemeral);
-  assert.match(replies[0].content, /only available inside its server/i);
+  assert.match(replies[0].embeds[0].data.description, /only available inside its server/i);
   assert.equal(sectionCalls.length, 0);
 });
 
@@ -81,7 +81,7 @@ test("select handler rejects members without Manage Server", async () => {
 
   assert.equal(replies.length, 1);
   assert.equal(replies[0].flags, MessageFlags.Ephemeral);
-  assert.match(replies[0].content, /Manage Server/i);
+  assert.match(replies[0].embeds[0].data.description, /Manage Server/i);
   assert.equal(sectionCalls.length, 0);
 });
 
@@ -94,7 +94,7 @@ test("select handler cannot read a case from another server", async () => {
   assert.equal(replies.length, 1);
   assert.equal(replies[0].flags, MessageFlags.Ephemeral);
   assert.equal(edits.length, 1);
-  assert.match(edits[0].content, /case ID was not found/i);
+  assert.match(edits[0].embeds[0].data.description, /case ID was not found/i);
   assert.deepEqual(sectionCalls.at(-1), {
     guildId: "guild-2",
     caseCode: "12345678",
@@ -110,7 +110,7 @@ test("select handler rejects unsupported section values", async () => {
 
   assert.equal(replies.length, 1);
   assert.equal(replies[0].flags, MessageFlags.Ephemeral);
-  assert.match(replies[0].content, /section is not available/i);
+  assert.match(replies[0].embeds[0].data.description, /section is not available/i);
   assert.equal(sectionCalls.length, 0);
 });
 

@@ -58,6 +58,7 @@ function usage() {
   return message("Honeypot Commands", E.help, [
     E.arrow + " Usage: **$honeypot stats** or **$honeypot recent**",
     E.logs + " View statistics for the last 30 days or the 10 most recent events.",
+    E.help + " Use **$help honeypot** or **/help** for aliases and full command details.",
   ]);
 }
 

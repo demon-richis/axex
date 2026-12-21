@@ -1,78 +1,80 @@
 const { MessageFlags } = require("discord.js");
 const { getCaseSection } = require("../utils/liveUpdate");
 const messages = require("../config/messages");
+const prefixMessages = require("../config/messages/prefix");
 const { isAxexAdmin } = require("../utils/axexAdmin");
 
-const VALID_SECTIONS = new Set([
-  "intelligence",
-  "user",
-  "details",
-  "timeline",
-  "network",
-  "errors",
-]);
+const VALID_SECTIONS = new Set(["intelligence", "user", "details", "timeline", "network", "errors"]);
+
+function setDmMenuIds(components, guildId, caseCode) {
+  for (const row of components || []) {
+    for (const component of row.components || []) {
+      const id = component.data?.custom_id || component.customId || "";
+      if (/^vlog(?::|dm:)/.test(id) && typeof component.setCustomId === "function") {
+        component.setCustomId("vlogdm:" + guildId + ":" + caseCode);
+      }
+    }
+  }
+  return components;
+}
 
 async function execute(interaction) {
-  const match = /^vlog:([1-9][0-9]{7})$/.exec(String(interaction.customId || ""));
-  if (!match || !interaction.isStringSelectMenu()) return;
+  if (!interaction.isStringSelectMenu()) return;
+  const customId = String(interaction.customId || "");
+  const dmMatch = /^vlogdm:(\d{17,20}):([1-9]\d{7})$/.exec(customId);
+  const guildMatch = /^vlog:([1-9]\d{7})$/.exec(customId);
+  if (!dmMatch && !guildMatch) return;
 
-  if (!interaction.guild || !interaction.guildId) {
-    await interaction.reply({
-      content: "This log menu is only available inside its server.",
-      flags: MessageFlags.Ephemeral,
-    });
+  const guildId = dmMatch?.[1] || interaction.guildId;
+  const caseCode = dmMatch?.[2] || guildMatch?.[1];
+  let guild = interaction.guild || null;
+  if (!guild && guildId && interaction.client?.guilds?.fetch) {
+    guild = await interaction.client.guilds.fetch(guildId).catch(() => null);
+  }
+  if (!guild || !guildId) {
+    await interaction.reply({ embeds: [prefixMessages.text("This log menu is only available inside its server.")], flags: MessageFlags.Ephemeral });
     return;
   }
-
-  if (!(await isAxexAdmin(interaction.guildId, interaction.user.id, interaction.guild.ownerId))) {
-    await interaction.reply({
-      content: "You need Manage Server to view verification logs.",
-      flags: MessageFlags.Ephemeral,
-    });
+  if (!(await isAxexAdmin(guildId, interaction.user.id, guild.ownerId))) {
+    await interaction.reply({ embeds: [prefixMessages.text("You need Manage Server permission and Axex administrator access to view this verification log.")], flags: MessageFlags.Ephemeral });
     return;
   }
 
   const section = interaction.values?.[0];
   if (!VALID_SECTIONS.has(section)) {
-    await interaction.reply({
-      content: "That log section is not available.",
-      flags: MessageFlags.Ephemeral,
-    });
+    await interaction.reply({ embeds: [prefixMessages.text("That log section is not available.")], flags: MessageFlags.Ephemeral });
     return;
   }
 
+  const isDmView = Boolean(dmMatch);
   const fromEphemeralView = interaction.message?.flags?.has(MessageFlags.Ephemeral);
-  if (fromEphemeralView) await interaction.deferUpdate();
+  if (isDmView || fromEphemeralView) await interaction.deferUpdate();
   else await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
+  const editTarget = isDmView
+    ? (payload) => interaction.message.edit(payload)
+    : (payload) => interaction.editReply(payload);
+
   try {
-    const result = await getCaseSection(interaction.guildId, match[1], section);
+    const result = await getCaseSection(guildId, caseCode, section);
     if (!result) {
-      await interaction.editReply({
-        content: "That case ID was not found in this server.",
-      });
+      await editTarget({ embeds: [prefixMessages.text("That case ID was not found in this server.")] });
       return;
     }
-
-    if (!fromEphemeralView && result.menuExpired) {
-      await interaction.editReply({
-        embeds: [messages.logs.menuExpired(match[1])],
-        allowedMentions: { parse: [] },
-      });
+    if (!isDmView && !fromEphemeralView && result.menuExpired) {
+      await interaction.editReply({ embeds: [messages.logs.menuExpired(caseCode)], allowedMentions: { parse: [] } });
       return;
     }
-
-    await interaction.editReply({
+    const components = isDmView ? setDmMenuIds(result.components, guildId, caseCode) : result.components;
+    await editTarget({
       embeds: [result.embed],
-      ...(fromEphemeralView ? { components: result.components } : {}),
+      ...((isDmView || fromEphemeralView) ? { components } : {}),
       allowedMentions: { parse: [] },
     });
   } catch (error) {
-    console.error("[LogSelect] Could not load verification case:", error.message);
-    await interaction.editReply({
-      content: "The verification log could not be loaded. Try again shortly.",
-    });
+    console.error("[LogSelect] Could not load verification case:", error?.code || error?.name || "unknown");
+    await editTarget({ embeds: [prefixMessages.text("The verification log could not be loaded. Try again shortly.")] }).catch(() => {});
   }
 }
 
-module.exports = { execute, VALID_SECTIONS };
+module.exports = { execute, VALID_SECTIONS, setDmMenuIds };

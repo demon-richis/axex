@@ -11,7 +11,7 @@ module.exports = {
     `${E.invisible} ${E.link} Open your verification link and sign in with **Discord**.\n` +
     `${E.invisible} ${E.verify} Complete the challenge, then come back here.\n` +
     `-# ${E.invisible} ${E.cooldown} On cooldown? Wait until the retry time shown.\n` +
-    `${E.invisible} ${E.honeypot} Administrators: \`$honeypot stats\` or \`$honeypot recent\``,
+    `${E.invisible} ${E.help} Administrators: use \`$help\` to browse all commands.`,
   preparingVerification: () =>
     `${E.loading} Preparing your verification link...`,
   axexRepairUsage: () =>
@@ -20,7 +20,7 @@ module.exports = {
       .setDescription(
         E.reminder + " __**Repair Required**__\n" +
         E.invisible + " " + E.warning + " Axex needs to be repaired on this server.\n" +
-        "-# " + E.invisible + " " + E.arrow + " Run /axex repair to fix the installation.",
+        "-# " + E.invisible + " " + E.arrow + " Run /axex repair or `$repair` to fix the installation. See `$help` or `/help` for all commands.",
       ),
   axexNotConfigured: () =>
     new EmbedBuilder()
@@ -28,7 +28,7 @@ module.exports = {
       .setDescription(
         E.pending + " __**Axex Not Configured**__\n" +
         E.invisible + " " + E.warning + " Axex isn't set up on this server yet.\n" +
-        "-# " + E.invisible + " " + E.arrow + " Run /setup before using this command.",
+        "-# " + E.invisible + " " + E.arrow + " Run `$setup` or `/setup` before using this command. See `$help` or `/help` for command details.",
       ),
   prefixCommandError: (error = {}) => {
     const databaseCodes = new Set([
