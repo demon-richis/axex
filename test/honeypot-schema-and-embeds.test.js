@@ -38,6 +38,14 @@ test("honeypot_events schema and migration declare the same columns and types", 
   const migration = read("src/db/migrations/20261221_honeypot_events.sql");
   const migrationColumns = columnTypes(tableDefinition(migration, "honeypot_events"));
 
+  assert.equal(
+    tableDefinition(schema, "honeypot_events"),
+    tableDefinition(migration, "honeypot_events"),
+    "table columns and CHECK constraints stay aligned",
+  );
+  const indexStatements = (sql) =>
+    sql.match(/CREATE INDEX IF NOT EXISTS honeypot_events_[\\s\\S]*?;/g) || [];
+  assert.deepEqual(indexStatements(schema), indexStatements(migration));
   assert.deepEqual([...schemaColumns], [...migrationColumns]);
   assert.equal(schemaColumns.get("reason_codes"), "TEXT[]");
   assert.equal(schemaColumns.get("appealed_at"), "TIMESTAMPTZ");
@@ -157,6 +165,7 @@ test("honeypot, setup and prefix message helpers return embeds", () => {
 test("honeypot, ignore, repair and prefix paths do not use plain reply content", () => {
   const prefix = read("src/prefix/handler.js");
   assert.doesNotMatch(prefix, /message\.reply\(\s*["']/);
+  assert.doesNotMatch(prefix, /\bcontent\s*:/);
 
   const setupCommand = read("src/commands/setup.js");
   const repairCommand = read("src/commands/axex.js");
@@ -174,4 +183,8 @@ test("honeypot, ignore, repair and prefix paths do not use plain reply content",
   const channelPrompt = read("src/events/channelSetupPrompt.js");
   assert.match(channelPrompt, /embeds\.setup\.newChannelPrompt\(channel\)/);
   assert.doesNotMatch(channelPrompt, /new EmbedBuilder/);
+
+  const entrypoint = read("index.js");
+  assert.match(entrypoint, /prefixCommandError\(error\)/);
+  assert.match(entrypoint, /error\?\.code/);
 });
