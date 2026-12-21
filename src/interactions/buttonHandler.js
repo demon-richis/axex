@@ -31,6 +31,32 @@ Reasons: ${(event.reason_codes || []).join(", ") || "none"}`)], components: [new
   await interaction.reply({ content: "Your appeal was sent to the server moderators.", flags: MessageFlags.Ephemeral });
 }
 
+function disableHoneypotButtons(message) {
+  return message?.edit({
+    components: (message.components || []).map((row) => ({
+      ...row,
+      components: row.components?.map((button) => ({ ...button, disabled: true })),
+    })),
+  }).catch(() => {});
+}
+
+async function updateHoneypotReleaseEmbed(message, details) {
+  if (!message?.embeds?.[0]) return;
+  const { EmbedBuilder } = require("discord.js");
+  const existing = message.embeds[0].description || "";
+  const lines = [
+    "**Honeypot Release**",
+    `Released by: <@${details.moderatorId}>`,
+    `Quarantined removed: ${details.quarantinedRemoved ? "Yes" : "No"}`,
+    `Unverified assigned: ${details.unverifiedAssigned ? "Yes" : "No"}`,
+    `Portal reset: ${details.portalReset ? "OK" : "FAILED — the user may remain locked until the cooldown or lock expires"}`,
+    "User must verify again",
+  ];
+  await message.edit({
+    embeds: [EmbedBuilder.from(message.embeds[0]).setDescription(`${existing}\n\n${lines.join("\n")}`)],
+  }).catch(() => {});
+}
+
 async function handleHoneypotAction(interaction, eventId, action) {
   const db = require("../db/client");
   const allowed = interaction.guild && await isAxexAdmin(interaction.guild.id, interaction.user.id, interaction.guild.ownerId);
@@ -44,33 +70,84 @@ async function handleHoneypotAction(interaction, eventId, action) {
     await interaction.editReply("This honeypot event is stale or already released."); return;
   }
   if (action === "keep") {
-    await interaction.message?.edit({ components: (interaction.message.components || []).map((row) => ({ ...row, components: row.components?.map((button) => ({ ...button, disabled: true })) })) }).catch(() => {});
+    await disableHoneypotButtons(interaction.message);
     await interaction.editReply("Honeypot quarantine kept."); return;
   }
+
   const config = await getGuildConfig(interaction.guild.id);
   const member = await interaction.guild.members.fetch(event.user_id).catch(() => null);
-  const failures = [];
-  try {
-    let portalOk = false;
+  const message = interaction.message;
+  if (!member) {
+    let portalReset = true;
     try {
-      const response = await fetch(websiteUrl("/api/bot/honeypot-release"), { method: "POST", headers: { "Content-Type": "application/json", "x-api-key": getPortalApiKey() }, body: JSON.stringify({ guildId: interaction.guild.id, userId: event.user_id }), signal: AbortSignal.timeout(5000) });
-      portalOk = response.ok;
-      if (!portalOk) failures.push("portal reset returned " + response.status);
-    } catch (error) { failures.push("portal reset failed: " + error.message); }
-    if (!member) failures.push("the user has left the server");
-    else if (!config) failures.push("Axex configuration is unavailable");
-    else {
-      await member.roles.remove(config.quarantined_role_id).catch((error) => failures.push("remove Quarantined role failed: " + error.message));
-      const restore = Array.isArray(config.member_role_ids) && config.member_role_ids.length ? config.member_role_ids : [config.unverified_role_id].filter(Boolean);
-      if (!restore.length) failures.push("no stored roles or Unverified role available");
-      for (const roleId of restore) await member.roles.add(roleId).catch((error) => failures.push("restore role failed: " + error.message));
+      const response = await fetch(websiteUrl("/api/bot/honeypot-release"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-api-key": getPortalApiKey() },
+        body: JSON.stringify({ guildId: interaction.guild.id, userId: event.user_id }),
+        signal: AbortSignal.timeout(5000),
+      });
+      portalReset = response.ok;
+    } catch {
+      portalReset = false;
     }
     await db.markHoneypotEventReleased(event.id, interaction.user.id, "Released by administrator");
-    await interaction.message?.edit({ components: (interaction.message.components || []).map((row) => ({ ...row, components: row.components?.map((button) => ({ ...button, disabled: true })) })) }).catch(() => {});
-    await interaction.editReply("Honeypot quarantine released." + (failures.length ? " Completed with: " + failures.join("; ") : " The member must verify again."));
-  } catch (error) { await db.markHoneypotEventReleased(event.id, interaction.user.id).catch(() => {}); await interaction.editReply("Honeypot release completed with a warning: " + (error.message || "unknown error")); }
-}
+    await updateHoneypotReleaseEmbed(message, {
+      moderatorId: interaction.user.id,
+      quarantinedRemoved: true,
+      unverifiedAssigned: true,
+      portalReset,
+    });
+    await disableHoneypotButtons(message);
+    await interaction.editReply(portalReset
+      ? "The user has left the server. The honeypot event was released and the portal state was reset."
+      : "The user has left the server. The event was released, but the portal reset failed; the user may remain locked until the cooldown or lock expires.");
+    return;
+  }
 
+  if (!config?.unverified_role_id) {
+    await interaction.editReply("Release failed: the Unverified role is not configured. Quarantined was left in place; fix the configuration and retry.");
+    return;
+  }
+
+  try {
+    await member.roles.add(config.unverified_role_id, "Honeypot quarantine release");
+  } catch (error) {
+    await interaction.editReply(`Release failed: could not assign Unverified (${error.message}). Quarantined was left in place; fix the role hierarchy or permissions and retry.`);
+    return;
+  }
+
+  try {
+    await member.roles.remove(config.quarantined_role_id, "Honeypot quarantine release");
+  } catch (error) {
+    await interaction.editReply(`Release failed: Unverified was assigned, but Quarantined could not be removed (${error.message}). The event was not released; fix the role hierarchy or permissions and retry.`);
+    return;
+  }
+
+  let portalReset = false;
+  try {
+    const response = await fetch(websiteUrl("/api/bot/honeypot-release"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-api-key": getPortalApiKey() },
+      body: JSON.stringify({ guildId: interaction.guild.id, userId: event.user_id }),
+      signal: AbortSignal.timeout(5000),
+    });
+    portalReset = response.ok;
+  } catch {
+    portalReset = false;
+  }
+
+  await db.markHoneypotEventReleased(event.id, interaction.user.id, "Released by administrator");
+  await updateHoneypotReleaseEmbed(message, {
+    moderatorId: interaction.user.id,
+    quarantinedRemoved: true,
+    unverifiedAssigned: true,
+    portalReset,
+  });
+  await disableHoneypotButtons(message);
+  await interaction.editReply(portalReset
+    ? "Honeypot quarantine released. Unverified was assigned; the user must verify again."
+    : "Honeypot quarantine released, but the portal reset failed. The user must verify again and may remain locked until the cooldown or lock expires.");
+}
 async function execute(interaction) {
   const appeal = /^axex_hp_appeal_(\d+)$/.exec(interaction.customId || "");
   if (interaction.isButton() && appeal) { await handleHoneypotAppeal(interaction, appeal[1]); return; }
