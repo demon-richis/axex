@@ -22,7 +22,7 @@ function tableDefinition(sql, tableName) {
 function columnTypes(definition) {
   const columns = new Map();
   for (const line of definition.split("\n")) {
-    const match = line.match(/^\\s*([a-z_][a-z0-9_]*)\\s+(BIGSERIAL|SERIAL|TEXT\\[\\]|TEXT|INTEGER|BOOLEAN|TIMESTAMPTZ|JSONB)\\b/i);
+    const match = line.match(/^\s*([a-z_][a-z0-9_]*)\s+(BIGSERIAL|SERIAL|TEXT\[\]|TEXT|INTEGER|BOOLEAN|TIMESTAMPTZ|JSONB)(?=\s|$)/i);
     if (match) columns.set(match[1], match[2].toUpperCase());
   }
   return columns;
@@ -65,7 +65,11 @@ test("schema matches the ignored-channel and honeypot guild-config migration col
     ["honeypot_shadow", "BOOLEAN", "TRUE"],
     ["honeypot_sensitivity", "TEXT", "'medium'"],
   ]) {
-    assert.match(guildConfig, new RegExp(`\\b${name}\\s+${type}\\s+DEFAULT\\s+${defaultValue.replace(/[.*+?^${}()|[\]\\]/g, "\\\\$&")}\\b`, "i"));
+    assert.match(
+      guildConfig,
+      new RegExp(`\\\\b${name}\\\\s+${type}\\\\s+DEFAULT\\\\s+${defaultValue.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\\\assert.match(guildConfig, new RegExp(`\\b${name}\\s+${type}\\s+DEFAULT\\s+${defaultValue.replace(/[.*+?^${}()|[\]\\]/g, "\\\\$&")}\\b`, "i"));
+    const migrationPath")}(?=\\\\s|,)`, "i"),
+    );
     const migrationPath = name === "honeypot_shadow"
       ? "src/db/migrations/20261219_honeypot_shadow.sql"
       : "src/db/migrations/20261220_honeypot_sensitivity.sql";
@@ -76,9 +80,9 @@ test("schema matches the ignored-channel and honeypot guild-config migration col
 
 test("every honeypot_events column referenced by client queries exists in schema.sql", () => {
   const client = read("src/db/client.js");
-  const sqlTemplates = [...client.matchAll(/`([\\s\\S]*?)`/g)]
+  const sqlTemplates = [...client.matchAll(/`([\s\S]*?)`/g)]
     .map((match) => match[1])
-    .filter((sql) => /\\bhoneypot_events\\b/i.test(sql))
+    .filter((sql) => /\bhoneypot_events\b/i.test(sql))
     .join("\n");
   assert.ok(sqlTemplates.length, "honeypot_events SQL queries are present");
 
@@ -106,5 +110,60 @@ test("honeypot repair migration is guarded, repeatable, and preserves legacy col
   assert.match(repair, /column_name = 'appeal_at'/i);
   assert.match(repair, /column_name = 'reasons'/i);
   assert.match(repair, /jsonb_typeof\(reasons\) = 'array'/i);
-  assert.doesNotMatch(repair, /\\bDROP\\s+COLUMN\\b/i);
+  assert.doesNotMatch(repair, /\bDROP\s+COLUMN\b/i);
+});
+
+
+const { EmbedBuilder } = require("discord.js");
+const honeypotMessages = require("../src/config/messages/honeypot");
+const setupMessages = require("../src/config/messages/setup");
+const systemMessages = require("../src/config/messages/system");
+
+test("new setup, prefix, and honeypot helpers return embeds", () => {
+  const helpers = [
+    honeypotMessages.usage(),
+    honeypotMessages.appealUnavailable(),
+    honeypotMessages.appealLimitReached(),
+    honeypotMessages.appealSent(),
+    honeypotMessages.appealNotice({ id: 9, user_id: "user-1", reason_codes: ["trap_button_click"] }),
+    honeypotMessages.actionPermissionDenied(),
+    honeypotMessages.eventUnavailable(),
+    honeypotMessages.kept(),
+    honeypotMessages.releaseResult({ portalReset: false }),
+    honeypotMessages.unverifiedRoleMissing(),
+    honeypotMessages.unverifiedRoleAssignFailed(),
+    honeypotMessages.quarantinedRoleRemoveFailed(),
+    setupMessages.newChannelPrompt({ id: "channel-1", type: 0 }),
+    setupMessages.reminderTimingInvalid(),
+    setupMessages.channelPromptError(new Error("internal detail")),
+    systemMessages.axexNotConfigured(),
+    systemMessages.axexRepairUsage(),
+    systemMessages.prefixCommandError(),
+    systemMessages.prefixCommandError({ code: "42703" }),
+  ];
+  for (const helper of helpers) assert.ok(helper instanceof EmbedBuilder);
+  const databaseError = systemMessages.prefixCommandError({ code: "42703" }).data.description;
+  assert.match(databaseError, /database schema is not up to date/i);
+  assert.doesNotMatch(databaseError, /42703/);
+});
+
+test("honeypot, ignore, repair, and prefix reply paths do not use plain content strings", () => {
+  const prefix = read("src/prefix/handler.js");
+  assert.doesNotMatch(prefix, /message\.reply\(\s*["'`]/);
+  const setupCommand = read("src/commands/setup.js");
+  const repairCommand = read("src/commands/axex.js");
+  assert.doesNotMatch(setupCommand, /\bcontent\s*:/);
+  assert.doesNotMatch(repairCommand, /\bcontent\s*:/);
+
+  const buttonHandler = read("src/interactions/buttonHandler.js");
+  const start = buttonHandler.indexOf("async function handleHoneypotAppeal");
+  const end = buttonHandler.indexOf("async function execute", start);
+  assert.ok(start >= 0 && end > start);
+  const honeypotPaths = buttonHandler.slice(start, end);
+  assert.doesNotMatch(honeypotPaths, /\bcontent\s*:/);
+  assert.doesNotMatch(honeypotPaths, /interaction\.editReply\(\s*["'`]/);
+
+  const channelPrompt = read("src/events/channelSetupPrompt.js");
+  assert.match(channelPrompt, /embeds\.setup\.newChannelPrompt\(channel\)/);
+  assert.doesNotMatch(channelPrompt, /new EmbedBuilder/);
 });

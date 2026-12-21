@@ -269,6 +269,8 @@ test("setup message helpers send embeds and payloads without nesting components 
     ["repairResult", messages.repairResult()],
     ["notConfigured", messages.notConfigured()],
     ["channelPromptResult", messages.channelPromptResult({ id: "channel-1" }, "ignore")],
+    ["newChannelPrompt", messages.newChannelPrompt({ id: "channel-1", type: 0 })],
+    ["reminderTimingInvalid", messages.reminderTimingInvalid()],
     ["channelPromptError", messages.channelPromptError(new Error("Update failed"))],
     ["channelPromptExpired", messages.channelPromptExpired()],
     ["alreadySetup", messages.alreadySetup()],
