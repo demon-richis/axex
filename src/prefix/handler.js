@@ -53,7 +53,7 @@ async function execute(message, client) {
       await message.reply({ embeds: [embeds.honeypot.recent(rows)] }).catch(() => {});
       return;
     }
-    await message.reply("Usage: $honeypot stats | $honeypot recent").catch(() => {});
+    await message.reply({ embeds: [embeds.honeypot.usage()] }).catch(() => {});
     return;
   }
   if (parsed.command === "ignore") {

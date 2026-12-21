@@ -21,6 +21,7 @@ const botVerificationMonitor = require("./src/monitoring/botVerificationMonitor"
 const { logRoleHealth } = require("./src/utils/roleHealth");
 const { createShutdownCoordinator } = require("./src/utils/shutdown");
 const prefixHandler = require("./src/prefix/handler");
+const embeds = require("./src/config/messages");
 const channelSetupPrompt = require("./src/events/channelSetupPrompt");
 
 function createClient() {
@@ -79,9 +80,10 @@ async function start() {
   let stopGuildHeartbeat = () => {};
   const activeOperations = new Set();
 
-  function trackOperation(promise, label) {
-    const tracked = Promise.resolve(promise).catch((error) => {
+  function trackOperation(promise, label, onError = null) {
+    const tracked = Promise.resolve(promise).catch(async (error) => {
       console.error(`[Axex] ${label} failed:`, error?.code || error?.name || "unknown");
+      if (onError) await Promise.resolve(onError(error)).catch(() => {});
     }).finally(() => activeOperations.delete(tracked));
     activeOperations.add(tracked);
     return tracked;
@@ -109,7 +111,11 @@ async function start() {
   });
   client.on("messageCreate", (message) => {
     if (shuttingDown) return;
-    trackOperation(prefixHandler.execute(message, client), "Prefix command");
+    trackOperation(
+      prefixHandler.execute(message, client),
+      "Prefix command",
+      (error) => message.reply({ embeds: [embeds.system.prefixCommandError(error)] }).catch(() => {}),
+    );
   });
   client.on("channelCreate", (channel) => {
     if (shuttingDown) return;

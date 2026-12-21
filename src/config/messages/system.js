@@ -15,38 +15,13 @@ module.exports = {
   preparingVerification: () =>
     `${E.loading} Preparing your verification link...`,
   axexRepairUsage: () =>
-    new EmbedBuilder()
-      .setColor(0xf59e0b)
-      .setDescription(
-        `${E.reminder} __**Repair Required**__\\n` +
-        `${E.invisible} ${E.warning} Axex needs to be repaired on this server.\\n` +
-        `-# ${E.invisible} ${E.arrow} Run \`/axex repair\` to fix the installation.`,
-      ),
+    `${E.reminder} __**Repair Required**__\n` +
+    `${E.invisible} ${E.warning} Axex needs to be repaired on this server.\n` +
+    `-# ${E.invisible} ${E.arrow} Run \`/axex repair\` to fix the installation.`,
   axexNotConfigured: () =>
-    new EmbedBuilder()
-      .setColor(0xf59e0b)
-      .setDescription(
-        `${E.pending} __**Axex Not Configured**__\\n` +
-        `${E.invisible} ${E.warning} Axex isn't set up on this server yet.\\n` +
-        `-# ${E.invisible} ${E.arrow} Run \`/setup\` before using this command.`,
-      ),
-  prefixCommandError: (error = {}) => {
-    const databaseCodes = new Set([
-      "42703", "42P01", "42704", "42883", "3F000",
-      "BOT_DATABASE_SCHEMA_INCOMPLETE",
-    ]);
-    const isDatabaseError = databaseCodes.has(String(error?.code || ""));
-    const detail = isDatabaseError
-      ? "The database schema is not up to date. Ask the bot owner to run the database migrations."
-      : "The command could not be completed. Please try again later.";
-    return new EmbedBuilder()
-      .setColor(0xef4444)
-      .setDescription(
-        `${E.error} __**Something Went Wrong**__\\n` +
-        `${E.invisible} ${E.warning} ${detail}\\n` +
-        `-# ${E.invisible} ${E.reminder} No internal error details are shown here.`,
-      );
-  },
+    `${E.pending} __**Axex Not Configured**__\n` +
+    `${E.invisible} ${E.warning} Axex isn't set up on this server yet.\n` +
+    `-# ${E.invisible} ${E.arrow} Run \`/setup\` before using this command.`,
   verificationServiceNotConfigured: () =>
     new EmbedBuilder()
       .setColor(0xef4444)

@@ -17,18 +17,17 @@ async function handleHoneypotAppeal(interaction, eventId) {
   const db = require("../db/client");
   const event = await db.getHoneypotEvent(eventId).catch(() => null);
   if (!event || event.guild_id !== interaction.guild?.id || event.user_id !== interaction.user?.id || event.released_at) {
-    await interaction.reply({ content: "This appeal is unavailable.", flags: MessageFlags.Ephemeral }); return;
+    await interaction.reply({ embeds: [embeds.honeypot.appealUnavailable()], flags: MessageFlags.Ephemeral }); return;
   }
   const appealed = await db.markHoneypotEventAppealed(event.id);
-  if (!appealed) { await interaction.reply({ content: "You may submit at most one appeal every 24 hours, and not after release.", flags: MessageFlags.Ephemeral }); return; }
+  if (!appealed) { await interaction.reply({ embeds: [embeds.honeypot.appealLimitReached()], flags: MessageFlags.Ephemeral }); return; }
   const config = await getGuildConfig(interaction.guild.id);
   const channel = config?.log_channel_id ? await interaction.guild.channels.fetch(config.log_channel_id).catch(() => null) : null;
   if (channel?.isTextBased()) {
-    const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require("discord.js");
-    await channel.send({ embeds: [new EmbedBuilder().setColor(0xf59e0b).setTitle("Honeypot Appeal").setDescription(`<@${event.user_id}> appealed honeypot event \`${event.id}\`.
-Reasons: ${(event.reason_codes || []).join(", ") || "none"}`)], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("axex_hp_release_" + event.id).setLabel("Release").setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId("axex_hp_keep_" + event.id).setLabel("Keep").setStyle(ButtonStyle.Secondary))], allowedMentions: { parse: [] } }).catch(() => {});
+    const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require("discord.js");
+    await channel.send({ embeds: [embeds.honeypot.appealNotice(event)], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId("axex_hp_release_" + event.id).setLabel("Release").setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId("axex_hp_keep_" + event.id).setLabel("Keep").setStyle(ButtonStyle.Secondary))], allowedMentions: { parse: [] } }).catch(() => {});
   }
-  await interaction.reply({ content: "Your appeal was sent to the server moderators.", flags: MessageFlags.Ephemeral });
+  await interaction.reply({ embeds: [embeds.honeypot.appealSent()], flags: MessageFlags.Ephemeral });
 }
 
 function disableHoneypotButtons(message) {
@@ -54,17 +53,17 @@ async function handleHoneypotAction(interaction, eventId, action) {
   const db = require("../db/client");
   const allowed = interaction.guild && await isAxexAdmin(interaction.guild.id, interaction.user.id, interaction.guild.ownerId);
   if (!allowed) {
-    await interaction.reply({ content: "Only the server owner or an Axex administrator may manage honeypot actions.", flags: MessageFlags.Ephemeral });
+    await interaction.reply({ embeds: [embeds.honeypot.actionPermissionDenied()], flags: MessageFlags.Ephemeral });
     return;
   }
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const event = await db.getHoneypotEvent(eventId).catch(() => null);
   if (!event || event.guild_id !== interaction.guild.id || event.released_at) {
-    await interaction.editReply("This honeypot event is stale or already released."); return;
+    await interaction.editReply({ embeds: [embeds.honeypot.eventUnavailable()] }); return;
   }
   if (action === "keep") {
     await disableHoneypotButtons(interaction.message);
-    await interaction.editReply("Honeypot quarantine kept."); return;
+    await interaction.editReply({ embeds: [embeds.honeypot.kept()] }); return;
   }
 
   const config = await getGuildConfig(interaction.guild.id);
@@ -90,28 +89,28 @@ async function handleHoneypotAction(interaction, eventId, action) {
       portalReset,
     });
     await disableHoneypotButtons(message);
-    await interaction.editReply(portalReset
-      ? "The user has left the server. The honeypot event was released and the portal state was reset."
-      : "The user has left the server. The event was released, but the portal reset failed; the user may remain locked until the cooldown or lock expires.");
+    await interaction.editReply({
+      embeds: [embeds.honeypot.releaseResult({ userLeft: true, portalReset })],
+    });
     return;
   }
 
   if (!config?.unverified_role_id) {
-    await interaction.editReply("Release failed: the Unverified role is not configured. Quarantined was left in place; fix the configuration and retry.");
+    await interaction.editReply({ embeds: [embeds.honeypot.unverifiedRoleMissing()] });
     return;
   }
 
   try {
     await member.roles.add(config.unverified_role_id, "Honeypot quarantine release");
   } catch (error) {
-    await interaction.editReply(`Release failed: could not assign Unverified (${error.message}). Quarantined was left in place; fix the role hierarchy or permissions and retry.`);
+    await interaction.editReply({ embeds: [embeds.honeypot.unverifiedRoleAssignFailed()] });
     return;
   }
 
   try {
     await member.roles.remove(config.quarantined_role_id, "Honeypot quarantine release");
   } catch (error) {
-    await interaction.editReply(`Release failed: Unverified was assigned, but Quarantined could not be removed (${error.message}). The event was not released; fix the role hierarchy or permissions and retry.`);
+    await interaction.editReply({ embeds: [embeds.honeypot.quarantinedRoleRemoveFailed()] });
     return;
   }
 
@@ -135,9 +134,9 @@ async function handleHoneypotAction(interaction, eventId, action) {
     portalReset,
   });
   await disableHoneypotButtons(message);
-  await interaction.editReply(portalReset
-    ? "Honeypot quarantine released. Unverified was assigned; the user must verify again."
-    : "Honeypot quarantine released, but the portal reset failed. The user must verify again and may remain locked until the cooldown or lock expires.");
+  await interaction.editReply({
+    embeds: [embeds.honeypot.releaseResult({ userLeft: false, portalReset })],
+  });
 }
 async function execute(interaction) {
   const appeal = /^axex_hp_appeal_(\d+)$/.exec(interaction.customId || "");

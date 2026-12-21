@@ -228,7 +228,7 @@ async function executeDeferred(interaction) {
     timeoutReminderMinutes >= memberTimeoutMinutes
   ) {
     await interaction.editReply({
-      content: "The reminder must be sent before the member timeout.",
+      embeds: [embeds.setup.reminderTimingInvalid()],
     });
     return;
   }

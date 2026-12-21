@@ -18,7 +18,7 @@ async function repair(interaction) {
   const current = await getGuildConfig(interaction.guild.id);
   if (!current?.setup_done) {
     await interaction.editReply({
-      content: embeds.system.axexNotConfigured(),
+      embeds: [embeds.system.axexNotConfigured()],
     });
     return;
   }
@@ -78,7 +78,7 @@ async function execute(interaction) {
     await executeDeferred(interaction);
   } catch (error) {
     console.error("[Axex] Request failed:", error?.code || error?.name || "unknown");
-    await interaction.editReply({ content: embeds.system.axexNotConfigured() }).catch(() => {});
+    await interaction.editReply({ embeds: [embeds.system.axexNotConfigured()] }).catch(() => {});
   }
 }
 
@@ -91,7 +91,7 @@ async function executeDeferred(interaction) {
     }
     const config = await getGuildConfig(interaction.guild.id);
     if (!config?.setup_done) {
-      await interaction.editReply({ content: embeds.system.axexNotConfigured() });
+      await interaction.editReply({ embeds: [embeds.system.axexNotConfigured()] });
       return;
     }
     await interaction.editReply({ embeds: [embeds.setup.settings(config)] });
@@ -99,7 +99,7 @@ async function executeDeferred(interaction) {
   }
   if (subcommand === "repair")
     return repair(interaction);
-  await interaction.editReply({ content: embeds.system.axexRepairUsage() });
+  await interaction.editReply({ embeds: [embeds.system.axexRepairUsage()] });
 }
 
 module.exports = { execute };
