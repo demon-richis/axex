@@ -63,6 +63,12 @@ test("schema matches ignored-channel and honeypot guild-config migration columns
   );
 
   const guildConfig = tableDefinition(schema, "guild_config");
+  assert.match(schema, /ALTER TABLE guild_config\s+ADD COLUMN IF NOT EXISTS honeypot_shadow BOOLEAN DEFAULT TRUE;/i);
+  assert.match(schema, /ALTER TABLE guild_config\s+ALTER COLUMN honeypot_shadow SET DEFAULT TRUE;/i);
+  assert.match(schema, /UPDATE guild_config\s+SET honeypot_shadow = TRUE WHERE honeypot_shadow IS NULL;/i);
+  assert.match(schema, /ALTER TABLE guild_config\s+ADD COLUMN IF NOT EXISTS honeypot_sensitivity TEXT DEFAULT 'medium';/i);
+  assert.match(schema, /UPDATE guild_config\s+SET honeypot_sensitivity = 'medium'\s+WHERE honeypot_sensitivity IS NULL OR honeypot_sensitivity NOT IN \('low', 'medium', 'high'\);/i);
+  assert.match(schema, /ALTER TABLE guild_config\s+ALTER COLUMN honeypot_sensitivity SET DEFAULT 'medium';/i);
   for (const [name, type, defaultValue, migrationPath] of [
     ["honeypot_shadow", "BOOLEAN", "TRUE", "src/db/migrations/20261219_honeypot_shadow.sql"],
     ["honeypot_sensitivity", "TEXT", "'medium'", "src/db/migrations/20261220_honeypot_sensitivity.sql"],
