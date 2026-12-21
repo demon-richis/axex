@@ -122,7 +122,7 @@ test("select handler rejects unknown cases with an ephemeral response", async ()
   assert.equal(replies.length, 1);
   assert.equal(replies[0].flags, MessageFlags.Ephemeral);
   assert.equal(edits.length, 1);
-  assert.match(edits[0].content, /case ID was not found/i);
+  assert.match(edits[0].embeds[0].data.description, /case ID was not found/i);
   assert.deepEqual(sectionCalls.at(-1), {
     guildId: "guild-1",
     caseCode: "11111111",

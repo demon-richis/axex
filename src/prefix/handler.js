@@ -150,13 +150,14 @@ function createPrefixHandler(options = {}) {
   };
 }
 
-async function defaultDispatch(entry, message, client, parsed) {
+async function defaultDispatch(entry, message, client, parsed, adapterOptions = {}) {
   const interaction = createPrefixInteraction({
     message,
     client,
     entry,
     parsed,
     privateOutput: isPrivateOutput(entry, parsed.subcommand),
+    getGuildConfigFn: adapterOptions.getGuildConfigFn,
   });
   if (entry.handlerKey === "legacy" || entry.handlerKey === "legacyRepair") {
     await legacy.execute(entry, interaction);

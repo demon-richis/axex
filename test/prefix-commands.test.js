@@ -300,6 +300,99 @@ test("configured log channel is the explicit public-output exception", async () 
   assert.match(context.channelReplies[0].embeds[0].data.description, /PRIVATE CASE DETAILS/);
 });
 
+test("each slash-backed prefix route invokes the same module with equivalent option arguments", async () => {
+  const entries = registry.filter((entry) => entry.slashName && entry.handlerKey !== "legacyRepair");
+  const user = { id: USER_ID, bot: false };
+  const member = { id: USER_ID, permissions: { has: () => true } };
+  const channel = { id: CHANNEL_ID, name: "general" };
+  const client = fakeClient();
+
+  for (const entry of entries) {
+    let subcommand = entry.slashSubcommand || null;
+    let subcommandGroup = entry.slashGroup || null;
+    if (entry.name === "quarantine") subcommand = "inspect";
+    if (entry.name === "botverify") subcommand = "set-blocked-action";
+    if (entry.name === "admin") {
+      subcommand = "add";
+      subcommandGroup = "admin";
+    }
+
+    const definition = parser.findCommandDefinition(entry);
+    const optionDefinitions = parser.selectDefinitions(entry, definition, subcommand);
+    const values = {};
+    for (const option of optionDefinitions) {
+      if (option.type === 3) {
+        values[option.name] = option.choices?.[0]?.value ??
+          (option.name === "reference" ? "74633148" : option.name === "command" ? "ping" : "VERIFIED");
+      } else if (option.type === 4) {
+        values[option.name] = option.min_value ?? 3;
+      } else if (option.type === 5) {
+        values[option.name] = true;
+      } else if (option.type === 6) {
+        values[option.name] = user;
+      } else if (option.type === 7) {
+        values[option.name] = channel;
+      }
+    }
+
+    const parsed = { subcommand, subcommandGroup, values };
+    const commandModule = commandModules[entry.handlerKey];
+    const originalExecute = commandModule.execute;
+    const snapshots = [];
+    const snapshot = (interaction) => ({
+      commandName: interaction.commandName,
+      guild: interaction.guild,
+      guildId: interaction.guildId,
+      user: interaction.user,
+      member: interaction.member,
+      channel: interaction.channel,
+      subcommand: interaction.options.getSubcommand(false),
+      subcommandGroup: interaction.options.getSubcommandGroup(false),
+      options: optionDefinitions.map((option) => {
+        const getter = option.type === 3 ? "getString"
+          : option.type === 4 ? "getInteger"
+          : option.type === 5 ? "getBoolean"
+          : option.type === 6 ? "getUser"
+          : option.type === 7 ? "getChannel"
+          : null;
+        return [option.name, getter ? interaction.options[getter](option.name) : null];
+      }),
+    });
+
+    commandModule.execute = async (interaction) => snapshots.push(snapshot(interaction));
+    try {
+      const { message } = fakeMessage({ author: user, member, channel });
+      const slashInteraction = {
+        commandName: entry.slashName,
+        guild: message.guild,
+        guildId: message.guild.id,
+        user,
+        member,
+        channel,
+        client,
+        isChatInputCommand: () => true,
+        options: {
+          getString: (name) => values[name] ?? null,
+          getInteger: (name) => values[name] ?? null,
+          getBoolean: (name) => values[name] ?? null,
+          getUser: (name) => values[name] ?? null,
+          getChannel: (name) => values[name] ?? null,
+          getSubcommand: () => subcommand,
+          getSubcommandGroup: () => subcommandGroup,
+        },
+      };
+      await slashHandler.execute(slashInteraction);
+      await prefixHandler.defaultDispatch(entry, message, client, parsed, {
+        getGuildConfigFn: async () => ({ log_channel_id: channel.id }),
+      });
+      assert.equal(snapshots.length, 2, entry.name + " should dispatch through both paths");
+      assert.deepEqual(snapshots[0], snapshots[1], entry.name + " should pass equal command arguments");
+    } finally {
+      commandModule.execute = originalExecute;
+    }
+  }
+});
+
 test("slash and prefix routes resolve the same underlying command modules", () => {
   for (const entry of registry.filter((item) => item.slashName && item.handlerKey !== "legacyRepair")) {
     assert.strictEqual(commandModules[entry.handlerKey], slashHandler.commands[entry.slashName]);
