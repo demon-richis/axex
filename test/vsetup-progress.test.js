@@ -480,7 +480,7 @@ test("vsetup rejects a reminder that is not earlier than the member timeout", as
 
   await vsetup.execute(interaction);
 
-  assert.match(replyPayload.content, /reminder must be sent before/i);
+  assert.match(replyPayload.embeds[0].data.description, /reminder must be sent before/i);
   assert.equal(dbState.memberRoleSaves, 0);
 });
 

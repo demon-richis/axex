@@ -1,22 +1,7 @@
 const { MessageFlags } = require("discord.js");
-const setup = require("../commands/setup");
-const eventmode = require("../commands/eventmode");
-const quarantine = require("../commands/quarantine");
-const verificationLog = require("../commands/verificationLog");
-const axex = require("../commands/axex");
-const ping = require("../commands/ping");
-const botVerification = require("../commands/botVerification");
+const commands = require("../commands/handlers");
 const embeds = require("../config/messages");
-
-const commands = {
-  setup,
-  eventmode,
-  quarantine,
-  axex,
-  ping,
-  "bot-verification": botVerification,
-  "verification-log": verificationLog,
-};
+const { createEmbedOnlyInteraction } = require("../prefix/adapter");
 
 async function execute(interaction) {
   if (!interaction.isChatInputCommand()) return;
@@ -28,7 +13,7 @@ async function execute(interaction) {
     });
     return;
   }
-  await command.execute(interaction);
+  await command.execute(createEmbedOnlyInteraction(interaction));
 }
 
-module.exports = { execute };
+module.exports = { execute, commands };

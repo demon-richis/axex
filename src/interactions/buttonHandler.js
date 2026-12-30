@@ -12,6 +12,9 @@ const { getPortalApiKey } = require("../config/runtime");
 const websiteUrl = require("../utils/websiteUrl");
 const { applyAxexRestrictions } = require("../setup/restrictions");
 const { markEditing, isPromptExpired } = require("../events/channelSetupPrompt");
+const helpCommand = require("../commands/help");
+const prefixMessages = require("../config/messages/prefix");
+const { createEmbedOnlyInteraction } = require("../prefix/adapter");
 
 async function handleHoneypotAppeal(interaction, eventId) {
   const db = require("../db/client");
@@ -138,12 +141,17 @@ async function handleHoneypotAction(interaction, eventId, action) {
     embeds: [embeds.honeypot.releaseResult({ userLeft: false, portalReset })],
   });
 }
-async function execute(interaction) {
+async function execute(rawInteraction) {
+  const interaction = createEmbedOnlyInteraction(rawInteraction);
+  if (interaction.isStringSelectMenu?.() && String(interaction.customId || "").startsWith("axex_help_category:")) {
+    await helpCommand.handleCategory(interaction);
+    return;
+  }
   const appeal = /^axex_hp_appeal_(\d+)$/.exec(interaction.customId || "");
   if (interaction.isButton() && appeal) { await handleHoneypotAppeal(interaction, appeal[1]); return; }
   const honeypot = /^(?:axex_hp_(release|keep))_(\d+)$/.exec(interaction.customId || "");
   if (interaction.isButton() && honeypot) { await handleHoneypotAction(interaction, honeypot[2], honeypot[1]); return; }
-  if (interaction.isStringSelectMenu() && /^vlog:[1-9][0-9]{7}$/.test(interaction.customId)) {
+  if (interaction.isStringSelectMenu() && /^(?:vlog:[1-9][0-9]{7}|vlogdm:\d{17,20}:[1-9][0-9]{7})$/.test(interaction.customId)) {
     await logSelectHandler.execute(interaction);
     return;
   }
@@ -326,7 +334,7 @@ async function execute(interaction) {
 
   if (interaction.customId === "axex_help") {
     await interaction.reply({
-      content: embeds.system.help(),
+      embeds: [prefixMessages.text(embeds.system.help())],
       flags: MessageFlags.Ephemeral,
     });
     return;

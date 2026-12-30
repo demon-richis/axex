@@ -10,4 +10,6 @@ module.exports = {
   audit: require("./audit"),
   botVerification: require("./botVerification"),
   honeypot: require("./honeypot"),
+  prefix: require("./prefix"),
+  commands: require("./commands"),
 };

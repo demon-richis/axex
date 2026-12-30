@@ -264,10 +264,7 @@ test("bot members keep the existing skip behavior and make no portal requests", 
   await execute(interaction);
 
   assert.equal(portalRequests, 0);
-  assert.match(
-    String(edits.at(-1).content),
-    /Preparing your verification link/,
-  );
+  assert.match(descriptionOf(edits.at(-1)), /Preparing your verification link/);
 });
 
 test("partial interaction member data is replaced by a fetched GuildMember before verification", async () => {

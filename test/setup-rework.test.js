@@ -222,10 +222,10 @@ test("role positioning diagnostics include effective permissions and role editab
 
 test("prefix parser accepts dollar and bot-mention prefixes", () => {
   assert.deepEqual(parsePrefixMessage("$ignore list", "123"), {
-    matched: true, command: "ignore", args: ["list"], mention: false,
+    matched: true, command: "ignore", argumentString: "list", args: ["list"], mention: false,
   });
   assert.deepEqual(parsePrefixMessage("<@!123> repair", "123"), {
-    matched: true, command: "repair", args: [], mention: true,
+    matched: true, command: "repair", argumentString: "", args: [], mention: true,
   });
 });
 
