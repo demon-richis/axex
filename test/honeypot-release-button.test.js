@@ -101,9 +101,9 @@ test("Release assigns only Unverified, then removes Quarantined, never member ro
   assert.ok(edits.filter((edit) => edit.interactionReply).every((edit) => Array.isArray(edit.interactionReply.embeds)));
   const embedEdit = edits.find((edit) => edit.embeds);
   const description = embedEdit.embeds[0].toJSON().description;
-  assert.match(description, /Quarantined removed: Yes/);
-  assert.match(description, /Unverified assigned: Yes/);
-  assert.match(description, /Portal reset: OK/);
+  assert.match(description, /\*\*Quarantined removed:\*\* Yes/);
+  assert.match(description, /\*\*Unverified assigned:\*\* Yes/);
+  assert.match(description, /\*\*Portal reset:\*\* OK/);
   assert.doesNotMatch(description, /Previous roles are not restored/);
 });
 
@@ -131,8 +131,8 @@ test("portal reset failure still releases Discord quarantine and warns in the lo
   assert.deepEqual(roleChanges.map(([action, role]) => [action, role]), [["add", "unverified-role"], ["remove", "quarantine-role"]]);
   assert.equal(state.released.length, 1);
   const embedEdit = edits.find((edit) => edit.embeds);
-  assert.match(embedEdit.embeds[0].toJSON().description, /Portal reset: FAILED/);
-  assert.match(replyDescription(edits), /portal reset failed/);
+  assert.match(embedEdit.embeds[0].toJSON().description, /\*\*Portal reset:\*\* FAILED/);
+  assert.match(replyDescription(edits), /Portal reset failed/);
 });
 
 test("a departed user is marked released without Discord role work", async () => {
@@ -143,10 +143,10 @@ test("a departed user is marked released without Discord role work", async () =>
   assert.equal(state.released.length, 1);
   const embedEdit = edits.find((edit) => edit.embeds);
   const description = embedEdit.embeds[0].toJSON().description;
-  assert.match(description, /Quarantined removed: N\/A \(user left the server\)/);
-  assert.match(description, /Unverified assigned: N\/A \(user left the server\)/);
-  assert.doesNotMatch(description, /Quarantined removed: Yes/);
-  assert.doesNotMatch(description, /Unverified assigned: Yes/);
+  assert.match(description, /\*\*Quarantined removed:\*\* N\/A \(user left the server\)/);
+  assert.match(description, /\*\*Unverified assigned:\*\* N\/A \(user left the server\)/);
+  assert.doesNotMatch(description, /\*\*Quarantined removed:\*\* Yes/);
+  assert.doesNotMatch(description, /\*\*Unverified assigned:\*\* Yes/);
   assert.match(replyDescription(edits), /left the server/);
 });
 

@@ -421,7 +421,7 @@ test("help overview and detail are generated from registry and shared command de
   assert.match(detailText, /Aliases:/);
   assert.match(detailText, /Examples/);
   assert.match(detailText, /Permission:/);
-  assert.match(detailText, /Slash: \/setup/);
+  assert.match(detailText, /\*\*Slash:\*\* \/setup/);
   const prefixOnlyDetail = await help.payloadFor(interaction, "ign", null, async () => true);
   assert.match(prefixOnlyDetail.embeds[0].data.description, /prefix-only/);
   assert.match(prefixOnlyDetail.embeds[0].data.description, /channel \(channel, required\)/);

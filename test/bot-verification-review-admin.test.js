@@ -52,6 +52,10 @@ function makeInteraction(userId, ownerId = "owner-1") {
   };
 }
 
+function descriptionOf(payload) {
+  return payload?.embeds?.[0]?.data?.description ?? "";
+}
+
 test("ManageGuild permission alone cannot review bot-verification cases", async () => {
   state.schemaReady = true;
   state.admins.clear();
@@ -60,7 +64,7 @@ test("ManageGuild permission alone cannot review bot-verification cases", async 
 
   await execute(interaction);
 
-  assert.match(replies[0].content, /Only the server owner or an Axex administrator/);
+  assert.match(descriptionOf(replies[0]), /Only the server owner or an Axex administrator/);
   assert.equal(state.lookups, 0);
 });
 
@@ -71,7 +75,7 @@ test("registered Axex admins reach case review and guild owners bypass a missing
   let context = makeInteraction("axex-admin");
   await execute(context.interaction);
   assert.equal(state.lookups, 1);
-  assert.match(context.edits[0], /stale or already resolved/);
+  assert.match(descriptionOf(context.edits[0]), /stale or already resolved/);
 
   state.schemaReady = false;
   context = makeInteraction("owner-1", "owner-1");

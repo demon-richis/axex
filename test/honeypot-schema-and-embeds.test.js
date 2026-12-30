@@ -22,7 +22,7 @@ function tableDefinition(sql, tableName) {
 function columnTypes(definition) {
   const columns = new Map();
   for (const line of definition.split("\n")) {
-    const match = line.match(/^\s*([a-z_][a-z0-9_]*)\s+(BIGSERIAL|SERIAL|TEXT\[\]|TEXT|INTEGER|BOOLEAN|TIMESTAMPTZ|JSONB)(?=\s|$)/i);
+    const match = line.match(/^\s*([a-z_][a-z0-9_]*)\s+(BIGSERIAL|SERIAL|TEXT\[\]|TEXT|INTEGER|BOOLEAN|TIMESTAMPTZ|JSONB)(?=\s|,|$)/i);
     if (match) columns.set(match[1], match[2].toUpperCase());
   }
   return columns;
