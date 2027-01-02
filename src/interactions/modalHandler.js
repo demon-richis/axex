@@ -2,6 +2,8 @@ const { MessageFlags } = require("discord.js");
 const embeds = require("../config/messages");
 const { beginPendingSetup, inspectResources } = require("../commands/setup");
 const { isAxexAdmin } = require("../utils/axexAdmin");
+const { markActivity } = require("../utils/activity");
+const dbHealth = require("../utils/dbHealth");
 
 function parseRoleIds(value) {
   return [
@@ -15,6 +17,14 @@ function parseRoleIds(value) {
 }
 
 async function execute(interaction) {
+  markActivity();
+  if (dbHealth.isDbUnavailable()) {
+    await interaction.reply({
+      embeds: [embeds.system.databaseUnavailable()],
+      flags: MessageFlags.Ephemeral,
+    });
+    return true;
+  }
   if (
     !interaction.isModalSubmit() ||
     interaction.customId !== "axex_setup_roles_modal"

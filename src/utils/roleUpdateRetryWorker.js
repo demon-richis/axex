@@ -1,9 +1,12 @@
-function createRoleUpdateRetryWorker({ client, store, logger = console, afterSuccess = async () => {}, applyRoles }) {
+const { logDeduplicated } = require("./logDeduplicator");
+const dbHealth = require("./dbHealth");
+
+function createRoleUpdateRetryWorker({ client, store, logger = console, afterSuccess = async () => {}, applyRoles, onRetryScheduled = () => {} }) {
   let stopping = false;
   let inFlight = null;
 
   async function process() {
-    if (stopping || !client?.isReady()) return;
+    if (stopping || !client?.isReady() || dbHealth.isDbUnavailable()) return;
     if (inFlight) return inFlight;
     inFlight = run();
     try { return await inFlight; } finally { inFlight = null; }
@@ -14,11 +17,11 @@ function createRoleUpdateRetryWorker({ client, store, logger = console, afterSuc
     try {
       rows = await store.getPendingRoleUpdateRetries(25);
     } catch (error) {
-      logger.error("[WebhookReceiver] Could not claim role update retries:", error?.code || error?.name || "unknown");
+      logDeduplicated(logger, "error", "role-retry:claim", "[WebhookReceiver] Could not claim role update retries:", error?.code || error?.name || "unknown");
       return;
     }
     for (const retry of rows) {
-      if (stopping) break;
+      if (stopping || dbHealth.isDbUnavailable()) break;
       let member;
       try {
         const guild = await client.guilds.fetch(retry.guild_id).catch(() => null);
@@ -32,14 +35,18 @@ function createRoleUpdateRetryWorker({ client, store, logger = console, afterSuc
         }
       } catch (error) {
         try {
-          await store.failRoleUpdateRetry(retry.id, retry.claim_token, error?.message, retry.attempt_count);
+          const retryPending = await store.failRoleUpdateRetry(retry.id, retry.claim_token, error?.message, retry.attempt_count);
+          if (retryPending) {
+            const attempts = Number(retry.attempt_count || 0) + 1;
+            onRetryScheduled(Math.min(300, 15 * 2 ** Math.min(attempts, 4)) * 1000);
+          }
         } catch (databaseError) {
-          logger.error("[WebhookReceiver] Could not schedule role retry; lease will expire", {
+          logDeduplicated(logger, "error", "role-retry:schedule-failed", "[WebhookReceiver] Could not schedule role retry; lease will expire", {
             retryId: retry.id,
             code: databaseError?.code || databaseError?.name || "unknown",
           });
         }
-        logger.error("[WebhookReceiver] Role update retry failed", {
+        logDeduplicated(logger, "error", "role-retry:failed", "[WebhookReceiver] Role update retry failed", {
           retryId: retry.id,
           attempt: Number(retry.attempt_count || 0) + 1,
           code: error?.code || error?.name || "unknown",

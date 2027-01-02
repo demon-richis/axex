@@ -18,6 +18,7 @@ const {
   quarantineUser,
   recordAction,
 } = require("../verification/verifySystem");
+const { markActivity } = require("../utils/activity");
 
 const raidClearTimers = new Map();
 const delayedTimers = new Set();
@@ -145,6 +146,7 @@ async function processJoinAfterRole(member, config) {
 
 async function execute(member) {
   if (stopping) return;
+  markActivity();
   const { guild } = member;
   if (member.user?.bot) {
     await botVerification.execute(member);

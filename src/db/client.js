@@ -9,6 +9,7 @@ const { createCaseStore } = require("./caseStore");
 const { createBotVerificationStore } = require("./botVerificationStore");
 const { createRoleUpdateRetryStore } = require("./roleUpdateRetryStore");
 const { VERIFICATION_POLICY_COLUMNS } = require("../utils/verificationPolicy");
+const dbHealth = require("../utils/dbHealth");
 
 let sql = null;
 let axexAdminsSchemaReady = false;
@@ -23,8 +24,25 @@ function getSql() {
   }
 
   if (!sql) sql = neon(process.env.DATABASE_URL);
-  return sql;
+  return async (strings, ...values) => {
+    if (dbHealth.isDbUnavailable()) {
+      throw new Error("Database quota backoff is active");
+    }
+    try {
+      const result = await sql(strings, ...values);
+      return result;
+    } catch (error) {
+      dbHealth.noteDbError(error);
+      throw error;
+    }
+  };
 }
+
+dbHealth.setProbe(async () => {
+  if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is missing");
+  if (!sql) sql = neon(process.env.DATABASE_URL);
+  await sql`SELECT 1`;
+});
 
 const verificationCallbackStore = createVerificationCallbackStore(getSql);
 const caseStore = createCaseStore(getSql);

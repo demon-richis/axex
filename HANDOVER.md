@@ -20,6 +20,24 @@
 
 Use names only; no values are recorded here.
 
+### Bot background polling defaults
+
+The bot batches sweeps, role retry processing, the guild heartbeat, outbox polling,
+and daily honeypot cleanup into an idle maintenance tick. Activity temporarily
+restores the faster sweep/retry/outbox cadence; due-time timers preserve known
+verification and review deadlines. Neon quota exhaustion activates a backoff
+circuit breaker. All polling controls (with defaults) are:
+
+| Variable | Default |
+| --- | ---: |
+| `MAINTENANCE_INTERVAL_MS` | `900000` (15 minutes) |
+| `ACTIVE_WINDOW_MS` | `600000` (10 minutes) |
+| `SWEEP_ACTIVE_INTERVAL_MS` | `60000` (60 seconds) |
+| `ROLE_RETRY_INTERVAL_MS` | `15000` (15 seconds) |
+| `OUTBOX_POLL_SECONDS` | `15` |
+| `HEARTBEAT_INTERVAL_MS` | `900000` (15 minutes) |
+| `DB_BACKOFF_MAX_MS` | `1800000` (30 minutes) |
+
 Axex: DATABASE_URL, INTELLIGENCE_URL, INTELLIGENCE_API_KEY, BOT_TO_PORTAL_KEY, PORTAL_TO_BOT_KEY, BOT_WEBHOOK_URL, DISCORD_TOKEN, DISCORD_CLIENT_ID, PORTAL_URL, AXEX_BOT_API_KEY.
 
 Portal: DATABASE_URL, SESSION_SECRET, DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, DISCORD_REDIRECT_URI, TURNSTILE_SITE_KEY, TURNSTILE_INTERACTIVE_SITE_KEY, TURNSTILE_SECRET_KEY, ORBIT_ENABLED, ORBIT_PUBLIC_URL, ORBIT_API_URL, ORBIT_SIGNING_SECRET, PORTAL_HOSTNAME, PROXYCHECK_API_KEY, PROXYCHECK_TIMEOUT_MS, ALLOW_LOCALHOST_NETWORK_CHECK, TRUSTED_PROXY_MODE, RATE_LIMIT_BACKEND, CRON_SECRET, TOKEN_RETENTION_DAYS, AUDIT_LOG_RETENTION_DAYS, OUTBOX_RETENTION_DAYS, BOT_TO_PORTAL_KEY, PORTAL_TO_BOT_KEY, AXEX_BOT_API_KEY, BOT_WEBHOOK_URL, INTELLIGENCE_URL, INTELLIGENCE_API_KEY, VERIFICATION_POLICY_ENABLED.

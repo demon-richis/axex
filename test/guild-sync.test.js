@@ -70,7 +70,7 @@ test("heartbeat updates last_seen_at for every current guild", async () => {
   const originalSetInterval = global.setInterval;
   let callback;
   global.setInterval = (fn, ms) => {
-    assert.equal(ms, 5 * 60 * 1000);
+    assert.equal(ms, 15 * 60 * 1000);
     callback = fn;
     return { unref() { this.unrefCalled = true; } };
   };

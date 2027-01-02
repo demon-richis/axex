@@ -12,6 +12,7 @@ const { runPreChecks } = require("../utils/memberChecks");
 const websiteUrl = require("../utils/websiteUrl");
 const { getPortalApiKey } = require("../config/runtime");
 const { buildVerificationPolicy } = require("../utils/verificationPolicy");
+const { scheduleDueWakeup } = require("../utils/backgroundPolling");
 const { buildVerificationSignals } = require("../utils/verificationSignals");
 const { analyzeUser } = require("../utils/intelligenceClient");
 const { getRecentJoinCount } = require("../utils/raidDetector");
@@ -466,6 +467,38 @@ async function handleVerifyStart(interaction, config, options = {}) {
       error: "Could not obtain token",
     });
     return;
+  }
+
+  const caseStartedAt = caseRow?.created_at
+    ? new Date(caseRow.created_at).getTime()
+    : Date.now();
+  if (timeoutEnabled) {
+    if (verificationPolicy.timeoutReminderMinutes > 0) {
+      scheduleDueWakeup(
+        `member-reminder:${member.guild.id}:${member.id}`,
+        caseStartedAt + verificationPolicy.timeoutReminderMinutes * 60_000,
+        "memberTimeout",
+      );
+    }
+    scheduleDueWakeup(
+      `member-timeout:${member.guild.id}:${member.id}`,
+      caseStartedAt + verificationPolicy.memberTimeoutMinutes * 60_000,
+      "memberTimeout",
+    );
+  }
+  if (caseRow?.id) {
+    scheduleDueWakeup(
+      `menu-expiry:${caseRow.id}`,
+      caseStartedAt + 24 * 60 * 60_000,
+      "menuExpiry",
+    );
+    if (caseRow.token_expires_at) {
+      scheduleDueWakeup(
+        `case-expiry:${caseRow.id}`,
+        new Date(caseRow.token_expires_at).getTime() + 120_000,
+        "caseExpiry",
+      );
+    }
   }
 
   const verifyURL = websiteUrl(`/verify?token=${encodeURIComponent(token)}`);

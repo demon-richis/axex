@@ -7,6 +7,12 @@ const { fingerprintPayload } = require("../db/verificationCallbackStore");
 const { getListenPort } = require("../config/runtime");
 const { withServerTag } = require("./serverTag");
 const { createRoleUpdateRetryWorker } = require("./roleUpdateRetryWorker");
+const { getPollingConfig } = require("../config/polling");
+const { markActivity } = require("./activity");
+const { scheduleRoleRetryWakeup } = require("./backgroundPolling");
+const { logDeduplicated } = require("./logDeduplicator");
+const dbHealth = require("./dbHealth");
+const { scheduleDueWakeup } = require("./backgroundPolling");
 
 let server;
 let discordClient;
@@ -47,8 +53,15 @@ function honeypotEvidenceLines(evidence) {
   return (evidence?.reasons || []).map(readableHoneypotReason);
 }
 
+function scheduleEnqueuedRoleRetry(retryId) {
+  if (!retryId) return false;
+  markActivity();
+  scheduleRoleRetryWakeup(0);
+  return true;
+}
+
 function roleRetryIntervalMs(env = process.env) {
-  return Math.min(60_000, Math.max(10_000, Number(env.ROLE_RETRY_INTERVAL_MS) || 15_000));
+  return getPollingConfig(env).roleRetryIntervalMs;
 }
 
 async function applyRetryRoles(member, retry) {
@@ -88,6 +101,7 @@ app.get("/ready", (_req, res) => {
 
 app.use("/webhook", (req, res, next) => {
   if (!validateKey(req, res)) return;
+  markActivity();
   req.webhookAuthenticated = true;
   const guildId = String(req.body?.guildId || "unknown").trim() || "unknown";
   const now = Date.now();
@@ -497,6 +511,11 @@ app.post("/webhook/verify-result", async (req, res) => {
           review: { timeoutHours: Number(reviewTimeoutHours) },
         });
         if (!message) throw new Error("Could not create the manual review case log");
+        scheduleDueWakeup(
+          `review-timeout:${normalizedGuildId}:${normalizedReferenceId}`,
+          Date.now() + Number(reviewTimeoutHours) * 60 * 60_000,
+          "reviewTimeout",
+        );
         await logVerificationEvent({
           eventId: `REVIEW-PENDING-${normalizedReferenceId}`,
           referenceId: normalizedReferenceId,
@@ -722,7 +741,7 @@ app.post("/webhook/verify-result", async (req, res) => {
         error: message,
       });
       const { createRoleUpdateRetry } = require("../db/client");
-      await createRoleUpdateRetry({
+      const retryId = await createRoleUpdateRetry({
         guildId: normalizedGuildId,
         userId: normalizedUserId,
         referenceId: normalizedReferenceId,
@@ -730,6 +749,7 @@ app.post("/webhook/verify-result", async (req, res) => {
         removeRoleId: config.unverified_role_id,
         error: message,
       });
+      scheduleEnqueuedRoleRetry(retryId);
       await retryClaim(message);
       return res.status(502).json({
         received: false,
@@ -823,7 +843,7 @@ app.post("/webhook/verify-result", async (req, res) => {
   }
 });
 
-function startWebhookReceiver(client, configuredPort) {
+function startWebhookReceiver(client, configuredPort, options = {}) {
   if (!client)
     throw new Error("Discord client is required to start the webhook receiver");
   discordClient = client;
@@ -850,20 +870,31 @@ function startWebhookReceiver(client, configuredPort) {
         roleName: "verified",
       });
     },
+    onRetryScheduled: (delayMs) => scheduleRoleRetryWakeup(delayMs),
   });
   const PORT = configuredPort || getListenPort();
   server = app.listen(PORT, "0.0.0.0", () => {
     console.log(`[Axex] Webhook receiver listening on port ${PORT}`);
   });
   server.on("error", (error) => {
-    console.error("[Axex] Webhook receiver failed:", error.message);
+    logDeduplicated(console, "error", "webhook:server-error", "[Axex] Webhook receiver failed:", error.message);
   });
-  const retryIntervalMs = roleRetryIntervalMs();
-  retryTimer = setInterval(() => void processRoleUpdateRetries(), retryIntervalMs);
-  honeypotCleanupTimer = setInterval(() => { void db.cleanupHoneypotEvents(90).catch((error) => console.error("[Axex] Honeypot cleanup failed:", error.message)); }, 24 * 60 * 60 * 1000);
-  honeypotCleanupTimer.unref?.();
-  retryTimer.unref?.();
-  void processRoleUpdateRetries();
+  if (!options.managedPolling) {
+    const retryIntervalMs = roleRetryIntervalMs();
+    retryTimer = setInterval(() => {
+      if (!dbHealth.isDbUnavailable()) void processRoleUpdateRetries().catch((error) => {
+        logDeduplicated(console, "error", "webhook:retry-poll", "[WebhookReceiver] Role retry poll failed:", error.message);
+      });
+    }, retryIntervalMs);
+    honeypotCleanupTimer = setInterval(() => {
+      if (!dbHealth.isDbUnavailable()) void db.cleanupHoneypotEvents(90).catch((error) => {
+        logDeduplicated(console, "error", "webhook:honeypot-cleanup", "[Axex] Honeypot cleanup failed:", error.message);
+      });
+    }, 24 * 60 * 60 * 1000);
+    honeypotCleanupTimer.unref?.();
+    retryTimer.unref?.();
+    void processRoleUpdateRetries();
+  }
   return server;
 }
 
@@ -887,4 +918,4 @@ async function stopWebhookReceiver() {
   retryWorker = null;
 }
 
-module.exports = { app, startWebhookReceiver, stopWebhookReceiver, processRoleUpdateRetries, applyRetryRoles, roleRetryIntervalMs, normalizeHoneypotEvidence, readableHoneypotReason, honeypotEvidenceLines };
+module.exports = { app, startWebhookReceiver, stopWebhookReceiver, processRoleUpdateRetries, applyRetryRoles, roleRetryIntervalMs, normalizeHoneypotEvidence, readableHoneypotReason, honeypotEvidenceLines, scheduleEnqueuedRoleRetry };

@@ -1,6 +1,8 @@
 const { PermissionsBitField } = require('discord.js');
 const { getGuildConfig, savePanelMessageId } = require('../db/client');
 const messages = require('../config/messages');
+const dbHealth = require("./dbHealth");
+const { logDeduplicated } = require("./logDeduplicator");
 
 // Alias flags can share a bit value; normalize to unique canonical permission names.
 const ALL_PERMISSION_NAMES = [
@@ -29,6 +31,7 @@ async function applyManagedOverwrites(channel, rules) {
 }
 
 async function syncAllGuilds(client) {
+  if (dbHealth.isDbUnavailable()) return;
   console.log(`[Axex] Syncing permissions for ${client.guilds.cache.size} servers...`);
 
   for (const [, guild] of client.guilds.cache) {
@@ -130,14 +133,14 @@ async function syncAllGuilds(client) {
           }
         } catch (error) {
 
-          console.error('[Axex] Panel refresh failed:', error);
+          logDeduplicated(console, "error", "guild-permission-sync:panel", "[Axex] Panel refresh failed:", error.message);
 
         }
       }
 
       console.log(`[Axex] Synced: ${guild.name}`);
     } catch (err) {
-      console.error(`[Axex] Sync failed for ${guild.id}:`, err.message);
+      logDeduplicated(console, "error", "guild-permission-sync:guild", `[Axex] Sync failed for ${guild.id}:`, err.message);
     }
   }
 
