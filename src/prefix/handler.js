@@ -5,6 +5,8 @@ const { PrefixArgumentError, parsePrefixArguments } = require("./parser");
 const { createPrefixInteraction } = require("./adapter");
 const commandHandlers = require("../commands/handlers");
 const legacy = require("./legacy");
+const { markActivity } = require("../utils/activity");
+const dbHealth = require("../utils/dbHealth");
 
 const PREFIX = "$";
 const WINDOW_MS = 10_000;
@@ -117,6 +119,11 @@ function createPrefixHandler(options = {}) {
       }
       return;
     }
+    markActivity();
+    if (dbHealth.isDbUnavailable()) {
+      await message.reply({ embeds: [embeds.system.databaseUnavailable()] }).catch(() => {});
+      return;
+    }
 
     const allowed = await permissionCheck(entry, message.guild, message.author, { member: message.member });
     if (!allowed) {
@@ -144,6 +151,10 @@ function createPrefixHandler(options = {}) {
     try {
       await dispatch(entry, message, client, parsed);
     } catch (error) {
+      if (dbHealth.isDbUnavailable()) {
+        await message.reply({ embeds: [embeds.system.databaseUnavailable()] }).catch(() => {});
+        return;
+      }
       console.error("[Prefix] Command failed:", error?.code || error?.name || "unknown");
       await message.reply({ embeds: [embeds.system.prefixCommandError(error)] }).catch(() => {});
     }

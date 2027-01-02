@@ -3,7 +3,7 @@ require("dotenv").config();
 const { Client, GatewayIntentBits, PermissionFlagsBits } = require("discord.js");
 const { initDB, getGuildConfig } = require("./src/db/client");
 const { syncAllGuilds: syncGuildPermissions } = require("./src/utils/syncGuilds");
-const { upsertGuild, markGuildRemoved, syncAllGuilds: syncBotGuilds, startGuildHeartbeat } = require("./src/utils/guildSync");
+const { upsertGuild, markGuildRemoved, syncAllGuilds: syncBotGuilds, updateGuildHeartbeat } = require("./src/utils/guildSync");
 const memberAdd = require("./src/events/guildMemberAdd");
 const buttonHandler = require("./src/interactions/buttonHandler");
 const commandHandler = require("./src/interactions/commandHandler");
@@ -23,6 +23,10 @@ const { createShutdownCoordinator } = require("./src/utils/shutdown");
 const prefixHandler = require("./src/prefix/handler");
 const embeds = require("./src/config/messages");
 const channelSetupPrompt = require("./src/events/channelSetupPrompt");
+const { markActivity } = require("./src/utils/activity");
+const { createBackgroundPolling } = require("./src/utils/backgroundPolling");
+const { getPollingConfig } = require("./src/config/polling");
+const dbHealth = require("./src/utils/dbHealth");
 
 function createClient() {
   return new Client({
@@ -77,7 +81,7 @@ async function start() {
   const client = createClient();
   let shuttingDown = false;
   let stopBotVerificationMonitor = () => {};
-  let stopGuildHeartbeat = () => {};
+  let stopBackgroundPolling = () => {};
   const activeOperations = new Set();
 
   function trackOperation(promise, label, onError = null) {
@@ -91,7 +95,7 @@ async function start() {
 
   // Bind the HTTP listener before Discord login. Catalyst requires the process to
   // listen on its assigned port during startup, even while Discord is connecting.
-  startWebhookReceiver(client, runtime.listenPort);
+  startWebhookReceiver(client, runtime.listenPort, { managedPolling: true });
 
   client.on("guildCreate", (guild) => {
     if (shuttingDown) return;
@@ -109,12 +113,19 @@ async function start() {
     if (shuttingDown) return;
     trackOperation(memberAdd.execute(member, client), "guildMemberAdd");
   });
+  client.on("guildMemberRemove", () => {
+    if (!shuttingDown) markActivity();
+  });
   client.on("messageCreate", (message) => {
     if (shuttingDown) return;
     trackOperation(
       prefixHandler.execute(message, client),
       "Prefix command",
-      (error) => message.reply({ embeds: [embeds.system.prefixCommandError(error)] }).catch(() => {}),
+      (error) => message.reply({
+        embeds: [dbHealth.isDbUnavailable()
+          ? embeds.system.databaseUnavailable()
+          : embeds.system.prefixCommandError(error)],
+      }).catch(() => {}),
     );
   });
   client.on("channelCreate", (channel) => {
@@ -128,6 +139,7 @@ async function start() {
   stopBotVerificationMonitor = registerBotVerificationMonitors(client, () => shuttingDown, trackOperation);
   client.on("interactionCreate", (interaction) => {
     if (shuttingDown) return;
+    markActivity();
     if (interaction.isButton() || interaction.isStringSelectMenu()) {
       trackOperation(buttonHandler.execute(interaction, client), "Button interaction");
     } else if (interaction.isModalSubmit()) {
@@ -153,11 +165,26 @@ async function start() {
           if (config?.setup_done) await logRoleHealth(guild, config, "startup");
         }),
       );
-      stopGuildHeartbeat = startGuildHeartbeat(client);
       await syncGuildPermissions(client);
-      startCaseSweeper(client);
+      const sweeper = startCaseSweeper(client, { disableTimer: true, runImmediately: false });
       logSuccessEmojiAvailability(client);
-      startOutboxPoller();
+      const outboxAvailable = Boolean(startOutboxPoller({ managedPolling: true }));
+      const db = require("./src/db/client");
+      const polling = createBackgroundPolling({
+        config: getPollingConfig(),
+        sweep: () => sweeper.sweep(),
+        sweepMenus: () => sweeper.sweepMenus(),
+        sweepReviewTimeouts: () => sweeper.sweepReviewTimeouts(),
+        sweepMemberTimeouts: () => sweeper.sweepMemberTimeouts(),
+        processRetries: () => require("./src/utils/webhookReceiver").processRoleUpdateRetries(),
+        heartbeat: () => updateGuildHeartbeat(client),
+        pollOutbox: outboxAvailable
+          ? () => require("./src/utils/outboxPoller").pollOutbox()
+          : null,
+        cleanup: ({ due }) => due ? db.cleanupHoneypotEvents(90) : undefined,
+      });
+      stopBackgroundPolling = () => polling.stop();
+      polling.start();
       console.log(`Axex online — ${client.user.tag}`);
       console.log(`Serving ${client.guilds.cache.size} server(s)`);
     } catch (error) {
@@ -174,7 +201,7 @@ async function start() {
         stopCaseSweeper(),
         stopWebhookReceiver(),
         Promise.resolve(stopBotVerificationMonitor()),
-        Promise.resolve(stopGuildHeartbeat()),
+        Promise.resolve(stopBackgroundPolling()),
         memberAdd.stop(),
       ];
       waits.push(Promise.allSettled([...activeOperations]));

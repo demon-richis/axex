@@ -15,6 +15,8 @@ const { markEditing, isPromptExpired } = require("../events/channelSetupPrompt")
 const helpCommand = require("../commands/help");
 const prefixMessages = require("../config/messages/prefix");
 const { createEmbedOnlyInteraction } = require("../prefix/adapter");
+const { markActivity } = require("../utils/activity");
+const dbHealth = require("../utils/dbHealth");
 
 async function handleHoneypotAppeal(interaction, eventId) {
   const db = require("../db/client");
@@ -143,6 +145,16 @@ async function handleHoneypotAction(interaction, eventId, action) {
 }
 async function execute(rawInteraction) {
   const interaction = createEmbedOnlyInteraction(rawInteraction);
+  markActivity();
+  if (dbHealth.isDbUnavailable()) {
+    const payload = {
+      embeds: [embeds.system.databaseUnavailable()],
+      flags: MessageFlags.Ephemeral,
+    };
+    if (interaction.deferred || interaction.replied) await interaction.editReply(payload);
+    else await interaction.reply(payload);
+    return;
+  }
   if (interaction.isStringSelectMenu?.() && String(interaction.customId || "").startsWith("axex_help_category:")) {
     await helpCommand.handleCategory(interaction);
     return;

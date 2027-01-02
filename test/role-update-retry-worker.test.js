@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { createRoleUpdateRetryWorker } = require("../src/utils/roleUpdateRetryWorker");
+const { clearLogDeduplicator } = require("../src/utils/logDeduplicator");
 
 function clientFor(member) {
   const guild = { members: { async fetch() { return member; } } };
@@ -30,6 +31,7 @@ test("Discord role failure is scheduled and a later successful retry is acknowle
 });
 
 test("acknowledgement and retry scheduling database failures leave the lease reclaimable", async () => {
+  clearLogDeduplicator();
   const logs = [];
   const worker = createRoleUpdateRetryWorker({
     client: clientFor({ roles: { cache: new Set(), async add() {} } }),
@@ -44,6 +46,23 @@ test("acknowledgement and retry scheduling database failures leave the lease rec
   await worker.process();
   assert.equal(logs.length, 2);
   assert.deepEqual(logs.map((entry) => entry.at(-1).code), ["DB_DOWN", "DB_DOWN"]);
+});
+
+test("failed role retries schedule the next run using the persisted backoff delay", async () => {
+  const delays = [];
+  const worker = createRoleUpdateRetryWorker({
+    client: clientFor({ roles: { cache: new Set(), async add() { throw new Error("Discord unavailable"); } } }),
+    store: {
+      async getPendingRoleUpdateRetries() {
+        return [{ id: 11, guild_id: "g", user_id: "u", attempt_count: 0, claim_token: "claim" }];
+      },
+      async failRoleUpdateRetry() { return true; },
+    },
+    applyRoles: async (member) => member.roles.add("verified"),
+    onRetryScheduled: (delayMs) => delays.push(delayMs),
+  });
+  await worker.process();
+  assert.deepEqual(delays, [30_000]);
 });
 
 test("stopping a worker prevents later claims and waits for its active pass", async () => {

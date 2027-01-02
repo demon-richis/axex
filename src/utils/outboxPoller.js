@@ -1,20 +1,22 @@
 const websiteUrl = require('./websiteUrl');
 const { getPortalApiKey } = require('../config/runtime');
+const { getPollingConfig } = require('../config/polling');
+const dbHealth = require("./dbHealth");
 
-const DEFAULT_SECONDS = 5;
+const DEFAULT_SECONDS = 15;
 
 let timer = null;
+let clearTimer = clearInterval;
 let inFlight = false;
 let failing = false;
 let stopping = false;
 
 function intervalSeconds(env = process.env) {
-  const value = Number(env.OUTBOX_POLL_SECONDS || DEFAULT_SECONDS);
-  return Math.min(60, Math.max(2, Number.isFinite(value) ? value : DEFAULT_SECONDS));
+  return getPollingConfig(env).outboxPollSeconds;
 }
 
 async function pollOutbox() {
-  if (stopping || inFlight) return;
+  if (stopping || inFlight || dbHealth.isDbUnavailable()) return;
   inFlight = true;
   try {
     const apiKey = getPortalApiKey();
@@ -24,7 +26,7 @@ async function pollOutbox() {
       body: JSON.stringify({ maxJobs: 5 }),
       signal: AbortSignal.timeout(10_000),
     });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    if (!response.ok) throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status });
     const result = await response.json().catch(() => ({}));
     if (failing) {
       console.log('[Outbox] Portal reachable again.');
@@ -36,6 +38,7 @@ async function pollOutbox() {
       );
     }
   } catch (error) {
+    dbHealth.noteDbError(error);
     if (!failing) {
       console.warn(`[Outbox] Poll failed: ${error.message}`);
       failing = true;
@@ -45,8 +48,9 @@ async function pollOutbox() {
   }
 }
 
-function startOutboxPoller() {
+function startOutboxPoller(options = {}) {
   if (timer) return timer;
+  stopping = false;
   if (
     !process.env.WEBSITE_URL ||
     !getPortalApiKey()
@@ -56,16 +60,26 @@ function startOutboxPoller() {
   }
   const seconds = intervalSeconds();
   stopping = false;
-  timer = setInterval(() => void pollOutbox(), seconds * 1000);
-  timer.unref?.();
-  void pollOutbox();
-  console.log(`[Outbox] Poller enabled every ${seconds} second(s)`);
+  if (!options.managedPolling) {
+    clearTimer = options.clearInterval || clearInterval;
+    timer = (options.setInterval || setInterval)(
+      () => void pollOutbox(),
+      Number(options.intervalMs) > 0 ? Number(options.intervalMs) : seconds * 1000,
+    );
+    timer.unref?.();
+    void pollOutbox();
+  } else {
+    return { managed: true };
+  }
+  console.log(options.managedPolling
+    ? `[Outbox] Poller enabled; active interval ${seconds} second(s), idle maintenance polling`
+    : `[Outbox] Poller enabled every ${seconds} second(s)`);
   return timer;
 }
 
 function stopOutboxPoller() {
   stopping = true;
-  if (timer) clearInterval(timer);
+  if (timer) clearTimer(timer);
   timer = null;
   return inFlight ? new Promise((resolve) => {
     const wait = () => inFlight ? setTimeout(wait, 10) : resolve();

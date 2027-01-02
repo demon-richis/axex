@@ -4,6 +4,9 @@ const { withServerTag } = require("./serverTag");
 const { updatePortalReview } = require("./reviewWorkflow");
 const { quarantineUser } = require("../verification/verifySystem");
 const replies = require("../config/messages/replies");
+const { getPollingConfig } = require("../config/polling");
+const { logDeduplicated } = require("./logDeduplicator");
+const dbHealth = require("./dbHealth");
 
 const EXPIRED_ACTION = "mark";
 
@@ -54,7 +57,7 @@ function createCaseSweeper(client, options = {}) {
   ) && (Boolean(options.claimVerificationReminders) || !options.claimExpired);
   let lastMenuCheck = 0;
   const updateLog = options.sendLiveUpdate || sendLiveUpdate;
-  const intervalMs = Math.max(10_000, Number(options.intervalMs) || 60_000);
+  const intervalMs = Math.max(10_000, Number(options.intervalMs) || getPollingConfig().sweepActiveIntervalMs);
   const graceSeconds = Math.max(0, Number(options.graceSeconds ?? 120));
   const timerFactory = options.setInterval || setInterval;
   const clearTimer = options.clearInterval || clearInterval;
@@ -67,6 +70,7 @@ function createCaseSweeper(client, options = {}) {
   // The case is only marked as done after Discord confirms the edit (or the message is gone),
   // so a failed edit is retried on the next check.
   async function sweepMenus() {
+    if (dbHealth.isDbUnavailable()) return [];
     const rows = await listMenuExpiry({ olderThanHours: 24, limit: 25 });
     for (const row of rows) {
       try {
@@ -75,10 +79,10 @@ function createCaseSweeper(client, options = {}) {
         const outcome = guild ? await disableMenu(guild, row) : "missing";
         if (outcome === "disabled" || outcome === "missing") {
           const marked = await markMenuDisabled(row.id);
-          if (marked === null) console.warn("[CaseSweeper] Menu expiry row changed before update", { caseId: row.id });
+          if (marked === null) logDeduplicated(console, "warn", "case-sweeper:menu-changed", "[CaseSweeper] Menu expiry row changed before update", { caseId: row.id });
         }
       } catch (error) {
-        console.error("[CaseSweeper] Menu expiry row failed", {
+        logDeduplicated(console, "error", "case-sweeper:menu-row", "[CaseSweeper] Menu expiry row failed", {
           caseId: row.id,
           guildId: row.guild_id,
           code: error?.code || error?.name || "unknown",
@@ -89,7 +93,7 @@ function createCaseSweeper(client, options = {}) {
   }
 
   async function sweepReviewTimeouts() {
-    if (stopped) return [];
+    if (stopped || dbHealth.isDbUnavailable()) return [];
     const rows = await claimReviewTimeouts({ limit: 25 });
     for (const row of rows) {
       try {
@@ -150,13 +154,13 @@ function createCaseSweeper(client, options = {}) {
         try {
           await releaseReviewAction(row.id, "timeout", error?.message, row.summary?.review?.claimToken ?? null);
         } catch (releaseError) {
-          console.error("[CaseSweeper] Could not release failed review row", {
+          logDeduplicated(console, "error", "case-sweeper:review-release", "[CaseSweeper] Could not release failed review row", {
             caseId: row.id,
             guildId: row.guild_id,
             code: releaseError?.code || releaseError?.name || "unknown",
           });
         }
-        console.error("[CaseSweeper] Review timeout action failed", {
+        logDeduplicated(console, "error", "case-sweeper:review-action", "[CaseSweeper] Review timeout action failed", {
           caseId: row.id,
           guildId: row.guild_id,
           code: error?.code || error?.name || "unknown",
@@ -167,7 +171,7 @@ function createCaseSweeper(client, options = {}) {
   }
 
   async function sweepMemberTimeouts() {
-    if (stopped) return { reminders: [], timeouts: [] };
+    if (stopped || dbHealth.isDbUnavailable()) return { reminders: [], timeouts: [] };
     const reminders = await claimVerificationReminders({ limit: 25 });
     for (const row of reminders) {
       let sent = false;
@@ -191,10 +195,10 @@ function createCaseSweeper(client, options = {}) {
         }));
         sent = true;
       } catch (error) {
-        console.warn("[CaseSweeper] Verification reminder could not be delivered:", error.message);
+        logDeduplicated(console, "warn", "case-sweeper:reminder", "[CaseSweeper] Verification reminder could not be delivered:", error.message);
       } finally {
         await finishVerificationReminder(row.id, sent).catch((error) => {
-          console.error("[CaseSweeper] Could not record verification reminder result:", error.message);
+          logDeduplicated(console, "error", "case-sweeper:reminder-record", "[CaseSweeper] Could not record verification reminder result:", error.message);
         });
       }
     }
@@ -226,13 +230,13 @@ function createCaseSweeper(client, options = {}) {
         try {
           await releaseMemberVerificationTimeout(row.id, error?.message, row.summary?.memberTimeout?.claimToken ?? null);
         } catch (releaseError) {
-          console.error("[CaseSweeper] Could not release failed verification timeout row", {
+          logDeduplicated(console, "error", "case-sweeper:timeout-release", "[CaseSweeper] Could not release failed verification timeout row", {
             caseId: row.id,
             guildId: row.guild_id,
             code: releaseError?.code || releaseError?.name || "unknown",
           });
         }
-        console.error("[CaseSweeper] Verification timeout action failed", {
+        logDeduplicated(console, "error", "case-sweeper:timeout-action", "[CaseSweeper] Verification timeout action failed", {
           caseId: row.id,
           guildId: row.guild_id,
           code: error?.code || error?.name || "unknown",
@@ -243,7 +247,7 @@ function createCaseSweeper(client, options = {}) {
   }
 
   async function sweep() {
-    if (running || stopped) return [];
+    if (running || stopped || dbHealth.isDbUnavailable()) return [];
     running = true;
     activeSweep = (async () => {
     try {
@@ -251,19 +255,22 @@ function createCaseSweeper(client, options = {}) {
       if (checkMenus) {
         lastMenuCheck = now();
         await sweepMenus().catch((error) => {
-          console.error("[CaseSweeper] Menu expiry sweep failed:", error.message);
+          logDeduplicated(console, "error", "case-sweeper:menu-sweep", "[CaseSweeper] Menu expiry sweep failed:", error.message);
         });
       }
+      if (dbHealth.isDbUnavailable()) return [];
       if (reviewSweepEnabled) {
         await sweepReviewTimeouts().catch((error) => {
-          console.error("[CaseSweeper] Review timeout sweep failed:", error.message);
+          logDeduplicated(console, "error", "case-sweeper:review-sweep", "[CaseSweeper] Review timeout sweep failed:", error.message);
         });
       }
+      if (dbHealth.isDbUnavailable()) return [];
       if (memberTimeoutSweepEnabled) {
         await sweepMemberTimeouts().catch((error) => {
-          console.error("[CaseSweeper] Member verification timeout sweep failed:", error.message);
+          logDeduplicated(console, "error", "case-sweeper:member-sweep", "[CaseSweeper] Member verification timeout sweep failed:", error.message);
         });
       }
+      if (dbHealth.isDbUnavailable()) return [];
       if (stopped) return [];
       const expired = await claimExpired({ graceSeconds, limit: 50 });
       for (const row of expired) {
@@ -282,7 +289,7 @@ function createCaseSweeper(client, options = {}) {
           referenceId: row.reference_id,
           userId: row.user_id,
         }).catch((error) => {
-          console.error("[CaseSweeper] Could not update expired case log:", error.message);
+          logDeduplicated(console, "error", "case-sweeper:expired-log", "[CaseSweeper] Could not update expired case log:", error.message);
         });
 
         // A completion callback may arrive after expiry was claimed. Never send
@@ -299,7 +306,7 @@ function createCaseSweeper(client, options = {}) {
           })).catch(() => {});
         }
         } catch (error) {
-          console.error("[CaseSweeper] Expired case row failed", {
+          logDeduplicated(console, "error", "case-sweeper:expired-row", "[CaseSweeper] Expired case row failed", {
             caseCode: row.case_code,
             guildId: row.guild_id,
             code: error?.code || error?.name || "unknown",
@@ -308,7 +315,7 @@ function createCaseSweeper(client, options = {}) {
       }
       return expired;
     } catch (error) {
-      console.error("[CaseSweeper] Expiry sweep failed:", error.message);
+      logDeduplicated(console, "error", "case-sweeper:expiry-sweep", "[CaseSweeper] Expiry sweep failed:", error.message);
       return [];
     } finally {
       running = false;
@@ -317,11 +324,13 @@ function createCaseSweeper(client, options = {}) {
     return activeSweep;
   }
 
-  function start() {
+  function start(startOptions = {}) {
     if (timer || stopped) return timer;
-    timer = timerFactory(() => void sweep(), intervalMs);
-    timer.unref?.();
-    void sweep();
+    if (!startOptions.disableTimer && !options.disableTimer) {
+      timer = timerFactory(() => void sweep(), intervalMs);
+      timer.unref?.();
+    }
+    if (startOptions.runImmediately !== false && options.runImmediately !== false) void sweep();
     return timer;
   }
 

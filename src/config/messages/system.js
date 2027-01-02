@@ -55,6 +55,13 @@ module.exports = {
           `${E.invisible} ${E.webhook} The verification service is not configured.\n` +
           `${E.invisible} ${E.reminder} Contact a server administrator.`,
       ),
+  databaseUnavailable: () =>
+    new EmbedBuilder()
+      .setColor(0xf59e0b)
+      .setDescription(
+        `${E.warning} __**Database Temporarily Unavailable**__\n` +
+          `${E.invisible} ${E.reminder} The database is temporarily unavailable. Please try again shortly.`,
+      ),
   verificationLinkError: () =>
     new EmbedBuilder()
       .setColor(0xef4444)
